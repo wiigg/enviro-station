@@ -86,6 +86,10 @@ uv run python main.py
 - `GET /health`
 - `GET /ready`
 
+## Dashboard releases
+
+GitHub Actions deploys the dashboard to Fly after CI passes on `main`. The workflow can also be run manually on `main`. See the [dashboard deployment guide](deploy/fly/README.md#automatic-dashboard-releases) for the required Actions secret.
+
 ## Fly Deployment
 
 Fly templates live in `deploy/fly/`. They use one `shared-cpu-1x` 256MB Machine

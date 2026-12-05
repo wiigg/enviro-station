@@ -14,6 +14,19 @@ Machines and lazy database access:
 Fly does not use a `max_machines_running` setting in these app configs. The
 Machine count is the cap, so keep it at `1` and verify it after deploys.
 
+## Automatic dashboard releases
+
+The CI workflow deploys `dashboard-v2` to `envirostation-dashboard` after all checks pass on the current `main` commit. Pull requests run the checks. To retry a release, rerun the failed deployment job or use **Run workflow** on `main`.
+
+Set the repository Actions secret `FLY_API_TOKEN` to an app-scoped deploy token. With authenticated Fly and GitHub CLIs, create or rotate it directly:
+
+```bash
+flyctl tokens create deploy --app envirostation-dashboard --name github-actions-dashboard --expiry 8760h |
+  gh secret set FLY_API_TOKEN --repo wiigg/enviro-station
+```
+
+This token expires after one year. CI runs from a clean checkout and reuses the dashboard's active Fly configuration and runtime secrets. Each deployed image is tagged with its Git commit SHA.
+
 ## Files
 
 - `backend.fly.toml`: backend API template

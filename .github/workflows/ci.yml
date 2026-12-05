@@ -95,3 +95,37 @@ jobs:
 
       - name: Test device transmitter
         run: python -m unittest discover -s device -p 'test_*.py'
+
+  deploy-dashboard:
+    name: Deploy dashboard to Fly
+    needs: [location-privacy, backend, dashboard-v2, device]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    concurrency:
+      group: fly-envirostation-dashboard
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: superfly/flyctl-actions/setup-flyctl@98172f70657cb3e15db199af139be99bd3e61200
+        with:
+          version: '0.5.27'
+
+      - name: Deploy the current main commit
+        working-directory: dashboard-v2
+        shell: bash
+        env:
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+        run: |
+          main_sha=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$main_sha" != "$GITHUB_SHA" ]]; then
+            echo "A newer commit is on main. Skipping this release."
+            exit 0
+          fi
+          if [[ -z "$FLY_API_TOKEN" ]]; then
+            echo "::error::Set the FLY_API_TOKEN Actions secret to a deploy token for envirostation-dashboard."
+            exit 1
+          fi
+          flyctl deploy --app envirostation-dashboard --remote-only --ha=false --image-label "$GITHUB_SHA"
