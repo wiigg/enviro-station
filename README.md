@@ -88,6 +88,8 @@ uv run python main.py
 
 ## Dashboard releases
 
+The Fly dashboard prompts for a username and password before serving the site, readings, or live stream. The Pi sends readings directly to the API with its device key. See [dashboard access and password changes](deploy/fly/README.md#dashboard).
+
 GitHub Actions deploys the dashboard to Fly after CI passes on `main`. The workflow can also be run manually on `main`. See the [dashboard deployment guide](deploy/fly/README.md#automatic-dashboard-releases) for the required Actions secret.
 
 ## Fly Deployment

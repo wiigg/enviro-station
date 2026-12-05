@@ -13,6 +13,10 @@ kill_timeout = "5s"
 [env]
   API_UPSTREAM = "https://your-envirostation-api.fly.dev"
 
+[[files]]
+  guest_path = "/etc/nginx/.htpasswd"
+  secret_name = "DASHBOARD_HTPASSWD"
+
 [http_service]
   internal_port = 80
   force_https = true

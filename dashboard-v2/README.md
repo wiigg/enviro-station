@@ -48,8 +48,11 @@ If `VITE_BACKEND_URL` is unset:
 
 ## Container reverse proxy
 
-The production image serves static assets with Nginx and proxies `/api/*` to
-`API_UPSTREAM` at runtime.
+The production image requires HTTP Basic Auth for the dashboard and its proxied
+`/api/*` routes. For local Docker runs, bind-mount a worker-readable htpasswd
+file read-only at `/etc/nginx/.htpasswd`. The Vite development server runs
+without the viewer login. See the [Fly deployment guide](../deploy/fly/README.md#dashboard)
+for account creation and password changes.
 
 Example runtime env:
 

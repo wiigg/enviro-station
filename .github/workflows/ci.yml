@@ -128,4 +128,5 @@ jobs:
             echo "::error::Set the FLY_API_TOKEN Actions secret to a deploy token for envirostation-dashboard."
             exit 1
           fi
-          flyctl deploy --app envirostation-dashboard --remote-only --ha=false --image-label "$GITHUB_SHA"
+          flyctl deploy --app envirostation-dashboard --remote-only --ha=false \
+            --file-secret /etc/nginx/.htpasswd=DASHBOARD_HTPASSWD --image-label "$GITHUB_SHA"

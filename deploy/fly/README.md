@@ -62,8 +62,25 @@ cd ..
 
 ## Dashboard
 
-Set the same read key on the dashboard app. Nginx injects it into proxied API
-requests, including SSE, without exposing it in the built JavaScript bundle.
+Nginx requires a viewer login for the whole dashboard, including `/api/*` and
+the live stream. Generate the password file outside the repository. This example
+creates or updates the `viewer` account and prompts for its password.
+
+```bash
+mkdir -p -m 700 "$HOME/.config/enviro-station"
+viewer_file="$HOME/.config/enviro-station/dashboard.htpasswd"
+touch "$viewer_file"
+htpasswd -B -C 10 "$viewer_file" viewer
+base64 < "$viewer_file" | tr -d '\n' | fly secrets set -a your-envirostation-dashboard --stage DASHBOARD_HTPASSWD=-
+```
+
+Fly mounts the decoded file at `/etc/nginx/.htpasswd`. GitHub Actions requests
+this mount on each deployment. For manual deploys, include the template's
+`[[files]]` block in your local `dashboard-v2/fly.toml`.
+
+Set the same nonempty `READ_API_KEY` on both the API and dashboard apps. Nginx
+supplies it when proxying reads. Leave `VITE_READ_API_KEY` empty for production
+builds. The Pi uses its separate `INGEST_API_KEY` directly against the API.
 
 ```bash
 fly secrets set -a your-envirostation-dashboard READ_API_KEY='replace-me'
@@ -73,6 +90,12 @@ fly scale count 1 -a your-envirostation-dashboard --max-per-region 1 --yes
 fly scale show -a your-envirostation-dashboard
 cd ..
 ```
+
+To change a viewer's password or add another viewer, run `htpasswd -B -C 10 "$viewer_file" username` with the account name. To revoke one, run `htpasswd -D "$viewer_file" username`. Upload the full file again with the same `base64` pipeline, omitting `--stage` to apply the change immediately.
+
+After deployment, open the dashboard in a private browser window. Signing in
+should load readings and live updates. Anonymous requests to `/api/readings`
+should return HTTP 401 on both the dashboard and API hostnames.
 
 ## Device Settings
 
