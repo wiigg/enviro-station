@@ -170,6 +170,10 @@ func testInsightsSchedulerConfig() InsightsSchedulerConfig {
 	}
 }
 
+func (scheduler *InsightsScheduler) shouldTriggerFromReading(reading SensorReading) bool {
+	return scheduler.triggerFromReading(reading) == "event"
+}
+
 func TestDefaultInsightsCadence(t *testing.T) {
 	config := DefaultInsightsSchedulerConfig()
 

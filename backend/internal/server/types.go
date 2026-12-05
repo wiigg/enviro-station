@@ -106,9 +106,13 @@ func decodeReadingPayload(payload map[string]any) (SensorReading, error) {
 		return SensorReading{}, err
 	}
 
-	timestamp, err := parseInt64Field(payload, "timestamp")
+	timestampValue, err := numericField(payload, "timestamp")
 	if err != nil {
 		return SensorReading{}, err
+	}
+	timestamp, err := timestampValue.Int64()
+	if err != nil {
+		return SensorReading{}, fmt.Errorf("invalid field timestamp: %w", err)
 	}
 	if timestamp == 0 {
 		return SensorReading{}, fmt.Errorf("timestamp is required")
@@ -204,26 +208,27 @@ func readingBatchKey(reading SensorReading) string {
 	return reading.DeviceID + "\x00" + strconv.FormatInt(reading.Timestamp, 10)
 }
 
-func parseFloatField(payload map[string]any, key string) (float64, error) {
+func numericField(payload map[string]any, key string) (json.Number, error) {
 	value, ok := payload[key]
 	if !ok {
-		return 0, fmt.Errorf("missing field: %s", key)
+		return "", fmt.Errorf("missing field: %s", key)
 	}
-
-	parsed, err := parseFloat(value)
-	if err != nil {
-		return 0, fmt.Errorf("invalid field %s: %w", key, err)
+	switch number := value.(type) {
+	case json.Number:
+		return number, nil
+	case string:
+		return json.Number(number), nil
+	default:
+		return "", fmt.Errorf("invalid field %s: expected a number or numeric string", key)
 	}
-	return parsed, nil
 }
 
-func parseInt64Field(payload map[string]any, key string) (int64, error) {
-	value, ok := payload[key]
-	if !ok {
-		return 0, fmt.Errorf("missing field: %s", key)
+func parseFloatField(payload map[string]any, key string) (float64, error) {
+	number, err := numericField(payload, key)
+	if err != nil {
+		return 0, err
 	}
-
-	parsed, err := parseInt64(value)
+	parsed, err := number.Float64()
 	if err != nil {
 		return 0, fmt.Errorf("invalid field %s: %w", key, err)
 	}
@@ -241,49 +246,4 @@ func parseOptionalBoolField(payload map[string]any, key string) (*bool, error) {
 		return nil, fmt.Errorf("invalid field %s: unsupported boolean type %T", key, value)
 	}
 	return boolPtr(parsed), nil
-}
-
-func parseFloat(value any) (float64, error) {
-	switch typed := value.(type) {
-	case json.Number:
-		return typed.Float64()
-	case string:
-		return strconv.ParseFloat(typed, 64)
-	case float64:
-		return typed, nil
-	case float32:
-		return float64(typed), nil
-	case int:
-		return float64(typed), nil
-	case int64:
-		return float64(typed), nil
-	default:
-		return 0, fmt.Errorf("unsupported number type %T", value)
-	}
-}
-
-func parseInt64(value any) (int64, error) {
-	switch typed := value.(type) {
-	case json.Number:
-		return typed.Int64()
-	case string:
-		if intValue, err := strconv.ParseInt(typed, 10, 64); err == nil {
-			return intValue, nil
-		}
-		floatValue, err := strconv.ParseFloat(typed, 64)
-		if err != nil {
-			return 0, err
-		}
-		return int64(floatValue), nil
-	case float64:
-		return int64(typed), nil
-	case float32:
-		return int64(typed), nil
-	case int:
-		return int64(typed), nil
-	case int64:
-		return typed, nil
-	default:
-		return 0, fmt.Errorf("unsupported integer type %T", value)
-	}
 }

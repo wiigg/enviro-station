@@ -3,12 +3,6 @@
   "formatter": {
     "enabled": false
   },
-  "linter": {
-    "enabled": true,
-    "rules": {
-      "recommended": true
-    }
-  },
   "assist": {
     "enabled": false
   }

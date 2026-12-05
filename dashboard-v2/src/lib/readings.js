@@ -1,18 +1,14 @@
+import { WINDOW_OPTIONS_BY_ID } from "./dashboardConfig";
+
 const NUMERIC_FIELDS = [
   "timestamp",
   "temperature",
-  "pressure",
   "humidity",
-  "oxidised",
-  "reduced",
-  "nh3",
-  "pm1",
   "pm2",
   "pm10"
 ];
 
 const OPTIONAL_NUMERIC_FIELDS = {
-  pm1_max: "pm1Max",
   pm2_max: "pm2Max",
   pm10_max: "pm10Max"
 };
@@ -33,19 +29,15 @@ export function normalizeReading(raw) {
 
   const output = {};
   for (const field of NUMERIC_FIELDS) {
-    const parsed = Number(raw[field]);
-    if (!Number.isFinite(parsed)) {
+    const value = raw[field];
+    if (!Number.isFinite(value)) {
       return null;
     }
-    output[field] = field === "timestamp" ? normalizeTimestamp(parsed) : parsed;
+    output[field] = field === "timestamp" ? normalizeTimestamp(value) : value;
   }
   for (const [rawField, outputField] of Object.entries(OPTIONAL_NUMERIC_FIELDS)) {
-    if (raw[rawField] === undefined || raw[rawField] === null) {
-      continue;
-    }
-    const parsed = Number(raw[rawField]);
-    if (Number.isFinite(parsed)) {
-      output[outputField] = parsed;
+    if (Number.isFinite(raw[rawField])) {
+      output[outputField] = raw[rawField];
     }
   }
   if (typeof raw.device_id === "string" && raw.device_id.trim()) {
@@ -55,10 +47,8 @@ export function normalizeReading(raw) {
   const hasParticulate = raw.pm_available !== false;
   output.pmAvailable = hasParticulate && raw.latest_pm_available !== false;
   if (!hasParticulate) {
-    output.pm1 = null;
     output.pm2 = null;
     output.pm10 = null;
-    output.pm1Max = null;
     output.pm2Max = null;
     output.pm10Max = null;
   }
@@ -315,7 +305,7 @@ function startOfHour(timestamp) {
 }
 
 function readingsForWindow(readings, latestTimestamp, windowId) {
-  const rangeMs = rangeForWindow(windowId);
+  const rangeMs = WINDOW_OPTIONS_BY_ID[windowId]?.rangeMs;
   if (!Number.isFinite(rangeMs)) {
     return readings;
   }
@@ -327,22 +317,6 @@ function readingsForWindow(readings, latestTimestamp, windowId) {
 function oldestReadingForWindow(readings, latestTimestamp, windowId, field) {
   const visibleReadings = readingsForWindow(readings, latestTimestamp, windowId);
   return visibleReadings.find((reading) => Number.isFinite(reading[field])) ?? null;
-}
-
-function rangeForWindow(windowId) {
-  if (windowId === "live") {
-    return 15 * MINUTE_MS;
-  }
-  if (windowId === "1h") {
-    return HOUR_MS;
-  }
-  if (windowId === "24h") {
-    return DAY_MS;
-  }
-  if (windowId === "7d") {
-    return WEEK_MS;
-  }
-  return Number.NaN;
 }
 
 function referenceLabelForElapsed(elapsedMs) {

@@ -24,8 +24,9 @@ Enviro Station is an air quality monitoring platform with three services:
 
 ## Environment Files
 
-Each service tracks a template in `.env.example`. The device installer creates
-a private `.env` for the Pi. For the backend and dashboard, copy the template to `.env`.
+Docker Compose and the local dashboard run with their defaults. Copy the
+corresponding `.env.example` to `.env` when running the Go server directly
+or overriding dashboard settings. The device installer creates a private `.env` for the Pi.
 
 ## Outdoor Location Privacy
 
@@ -46,7 +47,6 @@ the resulting environmental metrics, never the postcode or coordinates.
 
 ```bash
 cd backend
-cp .env.example .env
 docker compose up --build
 ```
 
@@ -56,7 +56,6 @@ Backend runs on `http://localhost:8080`.
 
 ```bash
 cd dashboard-v2
-cp .env.example .env
 npm install
 npm run dev
 ```

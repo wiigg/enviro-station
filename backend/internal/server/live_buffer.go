@@ -19,13 +19,6 @@ func newLiveBuffer(limit int) *liveBuffer {
 	}
 }
 
-func (buffer *liveBuffer) add(reading SensorReading) {
-	buffer.mu.Lock()
-	defer buffer.mu.Unlock()
-
-	buffer.addLocked(reading)
-}
-
 func (buffer *liveBuffer) addIfNewer(reading SensorReading) bool {
 	buffer.mu.Lock()
 	defer buffer.mu.Unlock()
@@ -41,18 +34,13 @@ func (buffer *liveBuffer) addIfNewer(reading SensorReading) bool {
 		break
 	}
 
-	buffer.addLocked(reading)
-	return true
-}
-
-func (buffer *liveBuffer) addLocked(reading SensorReading) {
 	if len(buffer.readings) == buffer.limit {
 		copy(buffer.readings, buffer.readings[1:])
 		buffer.readings[len(buffer.readings)-1] = reading
-		return
+	} else {
+		buffer.readings = append(buffer.readings, reading)
 	}
-
-	buffer.readings = append(buffer.readings, reading)
+	return true
 }
 
 func (buffer *liveBuffer) latest(limit int) []SensorReading {

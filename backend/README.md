@@ -3,6 +3,8 @@
 Go service for Enviro Station ingest, storage, streaming, and insights.
 Ingest endpoints require `INGEST_API_KEY`; read endpoints are optionally protected
 with `READ_API_KEY` and rate-limited by client IP by default.
+Send reading timestamps as integers. Both JSON numbers and the Pi's integer
+strings are accepted.
 
 ## Endpoints
 
@@ -22,7 +24,7 @@ with `READ_API_KEY` and rate-limited by client IP by default.
 
 ### Readings query modes
 
-`GET /api/readings` supports two query modes:
+`GET /api/readings` supports three query modes:
 - `limit` mode: latest N rows, e.g. `?limit=100`
 - `range` mode: explicit time window with bounded payload, e.g.
   `?from=1738886400000&to=1738972800000&max_points=1440`

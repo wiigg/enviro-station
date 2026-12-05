@@ -1,8 +1,7 @@
-import { DASHBOARD_DEVICE_ID, LIVE_SOURCE_WINDOW_IDS } from "./dashboardConfig";
+import { DASHBOARD_DEVICE_ID } from "./dashboardConfig";
 
 const DEFAULT_DOWNSAMPLE_FIELDS = ["pm2", "pm10", "temperature", "humidity"];
 const PARTICULATE_MAX_FIELDS = new Map([
-  ["pm1", "pm1Max"],
   ["pm2", "pm2Max"],
   ["pm10", "pm10Max"]
 ]);
@@ -31,51 +30,19 @@ export function normalizeOpsEvent(rawEvent) {
     return null;
   }
 
-  const rawTitle = typeof rawEvent.title === "string" ? rawEvent.title.trim() : "";
-  const rawDetail = typeof rawEvent.detail === "string" ? rawEvent.detail.trim() : "";
-  const timestampRaw =
-    typeof rawEvent.timestamp === "number" ? rawEvent.timestamp : Number(rawEvent.timestamp);
-  if (!rawTitle || !rawDetail || !Number.isFinite(timestampRaw)) {
+  const title = typeof rawEvent.title === "string" ? rawEvent.title.trim() : "";
+  const detail = typeof rawEvent.detail === "string" ? rawEvent.detail.trim() : "";
+  const { timestamp } = rawEvent;
+  if (!title || !detail || !Number.isFinite(timestamp)) {
     return null;
   }
 
-  const { title, detail } = normalizeOpsEventCopy(rawTitle, rawDetail);
-
-  const idRaw = rawEvent.id;
-  const sourceId =
-    typeof idRaw === "number" || typeof idRaw === "string" ? String(idRaw) : "event";
-  const id = `${sourceId}-${timestampRaw}-${title}-${detail}`.toLowerCase();
-
   return {
-    id,
-    time: formatOpsEventTime(timestampRaw),
+    id: `${rawEvent.id}-${timestamp}-${title}-${detail}`,
+    time: formatOpsEventTime(timestamp),
     title,
     detail
   };
-}
-
-function normalizeOpsEventCopy(title, detail) {
-  const loweredTitle = title.toLowerCase();
-  const loweredDetail = detail.toLowerCase();
-  const historyLoadMatch = loweredDetail.match(/readings loaded for (.+) window/);
-  const isLegacyHistoryLoad =
-    (loweredTitle === "history loaded" || loweredTitle === "history synced") &&
-    historyLoadMatch;
-
-  if (isLegacyHistoryLoad) {
-    const windowLabel = historyLoadMatch[1];
-    const detailCopy =
-      windowLabel === "live" || windowLabel === "1h"
-        ? "Loaded recent readings from backend live buffer."
-        : "Loaded persisted history from db.";
-
-    return {
-      title: "History loaded",
-      detail: detailCopy
-    };
-  }
-
-  return { title, detail };
 }
 
 export function computeTemperatureDomain(readings) {
@@ -354,7 +321,7 @@ function bucketSizeForWindow(windowOption) {
 
 export function buildHistoryUrl(backendBaseUrl, windowOption, nowMs = Date.now()) {
   const url = new URL(`${backendBaseUrl}/api/readings`);
-  if (LIVE_SOURCE_WINDOW_IDS.has(windowOption.id)) {
+  if (windowOption.id === "live") {
     url.searchParams.set("limit", String(windowOption.queryMaxPoints));
     url.searchParams.set("source", "live");
   } else {
@@ -383,7 +350,7 @@ export function appendReadingForWindow(readings, reading, windowOption) {
   }
 
   const next = readings.slice(start);
-  if (LIVE_SOURCE_WINDOW_IDS.has(windowOption.id)) {
+  if (windowOption.id === "live") {
     next.push(reading);
   } else {
     const bucketMs = bucketSizeForWindow(windowOption);
@@ -426,7 +393,7 @@ export function mergeReadingsForWindow(readingSets, windowOption) {
   const visibleReadings = sortedReadings.filter(
     (reading) => reading.timestamp >= cutoffTimestamp
   );
-  const balancedReadings = LIVE_SOURCE_WINDOW_IDS.has(windowOption.id)
+  const balancedReadings = windowOption.id === "live"
     ? visibleReadings
     : bucketReadingsByTime(visibleReadings, bucketSizeForWindow(windowOption));
 
@@ -440,10 +407,8 @@ export function normalizeInsight(rawInsight) {
 
   const title = typeof rawInsight.title === "string" ? rawInsight.title.trim() : "";
   const message = typeof rawInsight.message === "string" ? rawInsight.message.trim() : "";
-  const topicRaw = typeof rawInsight.topic === "string" ? rawInsight.topic.trim() : "";
   const severityRaw = typeof rawInsight.severity === "string" ? rawInsight.severity.trim() : "";
   const kindRaw = typeof rawInsight.kind === "string" ? rawInsight.kind.trim() : "";
-  const topic = normalizeInsightTopic(topicRaw, title, message);
   const severity = severityRaw.toLowerCase();
   const kind = kindRaw.toLowerCase();
   const normalizedSeverity =
@@ -462,7 +427,7 @@ export function normalizeInsight(rawInsight) {
     id: `${normalizedKind}-${normalizedSeverity}-${normalizedTitle}-${normalizedMessage}`.toLowerCase(),
     title: normalizedTitle,
     message: normalizedMessage,
-    topic,
+    topic: rawInsight.topic,
     severity: normalizedSeverity,
     kind: normalizedKind,
     sources
@@ -497,35 +462,6 @@ function normalizeInsightSources(rawSources) {
     }
   }
   return sources;
-}
-
-function normalizeInsightTopic(rawTopic, title, message) {
-  const topic = rawTopic.toLowerCase();
-  if (
-    topic === "air_quality" ||
-    topic === "humidity" ||
-    topic === "temperature" ||
-    topic === "general"
-  ) {
-    return topic;
-  }
-
-  const combined = `${title} ${message}`.toLowerCase();
-  if (
-    combined.includes("pm2") ||
-    combined.includes("pm10") ||
-    combined.includes("partic") ||
-    combined.includes("air quality")
-  ) {
-    return "air_quality";
-  }
-  if (combined.includes("humid")) {
-    return "humidity";
-  }
-  if (combined.includes("temp") || combined.includes("warm") || combined.includes("cool")) {
-    return "temperature";
-  }
-  return "general";
 }
 
 export function normalizeInsightTextForSeverity(message, severity) {

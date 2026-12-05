@@ -497,13 +497,6 @@ func (analyzer *openAIAlertAnalyzer) Analyze(
 	if alertsContainPrivateLocation(alerts) {
 		return nil, errGeneratedAlertPrivacyCheck
 	}
-	if len(alerts) == 0 {
-		fallback := fallbackAlerts(summary, analyzer.maxAlerts, analyzer.thresholds)
-		if len(fallback) > 0 {
-			return fallback, nil
-		}
-		return []Alert{fallbackStableAlert(readings)}, nil
-	}
 
 	return alerts, nil
 }
@@ -696,34 +689,6 @@ func applyOutdoorTemperatureGuidance(
 		return append(alerts, guidance)
 	}
 	return alerts
-}
-
-func temperatureTrendSummary(summary alertSummary, thresholds AlertThresholds) string {
-	delta := summary.Delta10m.Temperature
-	switch {
-	case delta >= thresholds.TemperatureDeltaTrigger:
-		return fmt.Sprintf("Temperature rose %.1fC over 10 min.", delta)
-	case delta <= -thresholds.TemperatureDeltaTrigger:
-		return fmt.Sprintf("Temperature fell %.1fC over 10 min.", math.Abs(delta))
-	default:
-		return ""
-	}
-}
-
-func outdoorAirQualitySummary(conditions OutdoorConditions) string {
-	category := strings.ReplaceAll(normalizedOutdoorAirQualityCategory(conditions.AirQualityCategory), "_", " ")
-	if category == "unknown" {
-		category = "unavailable"
-	}
-	if conditions.PM2 != nil && conditions.PM10 != nil {
-		return fmt.Sprintf(
-			"%s (PM2.5 %.1f and PM10 %.1f ug/m3)",
-			category,
-			*conditions.PM2,
-			*conditions.PM10,
-		)
-	}
-	return category + " with incomplete particulate data"
 }
 
 func outdoorCoolingOpportunity(
@@ -1249,10 +1214,7 @@ func normalizeAlerts(
 		output = append(output, fallbackAlertForTopic(summary, topic, thresholds))
 	}
 
-	if len(output) > 0 {
-		return output
-	}
-	return fallbackAlerts(summary, maxAlerts, thresholds)
+	return output
 }
 
 func normalizeAlertTopic(
@@ -1391,10 +1353,6 @@ func bumpAlertSeverity(current string, target string) string {
 }
 
 func fallbackAlerts(summary alertSummary, maxAlerts int, thresholds AlertThresholds) []Alert {
-	if isStableSummary(summary, thresholds) {
-		return []Alert{fallbackStableAlertFromSummary(summary)}
-	}
-
 	output := make([]Alert, 0, maxAlerts)
 	for _, topic := range focusedAlertTopics() {
 		if !topicNeedsFallbackAlert(summary, topic, thresholds) {
@@ -1649,10 +1607,6 @@ func trimToLength(input string, maxLength int) string {
 		cutoffRunes = cutoffRunes[:lastSpace]
 	}
 	return strings.TrimSpace(string(cutoffRunes)) + "…"
-}
-
-func fallbackStableAlert(readings []SensorReading) Alert {
-	return fallbackStableAlertFromSummary(buildAlertSummary(readings))
 }
 
 func fallbackStableAlertFromSummary(summary alertSummary) Alert {

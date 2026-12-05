@@ -1,27 +1,20 @@
-try:
-    import st7735 as ST7735
-except ImportError:
-    import ST7735
+import logging
 import os
+import time
+
+from bme280 import BME280
+from enviroplus import gas
+from PIL import Image, ImageDraw, ImageFont
 from pms5003 import (
     PMS5003,
     ChecksumMismatchError,
     ReadTimeoutError,
     SerialTimeoutError,
 )
-from bme280 import BME280
-from enviroplus import gas
-from PIL import Image, ImageDraw, ImageFont
-import time
+from smbus2 import SMBus
+from st7735 import ST7735
 
-try:
-    from smbus2 import SMBus
-except ImportError:
-    from smbus import SMBus
-
-import logging
-
-from device_utilities import get_cpu_temperature, check_wifi, get_serial_number
+from device_utilities import check_wifi, env_int, get_cpu_temperature, get_serial_number
 
 
 def load_status_font(size):
@@ -41,16 +34,6 @@ def env_float(name, fallback):
         return fallback
 
 
-def env_int(name, fallback):
-    raw_value = os.getenv(name)
-    if raw_value is None:
-        return fallback
-    try:
-        return int(raw_value)
-    except ValueError:
-        return fallback
-
-
 def clamp(value, lower, upper):
     return max(lower, min(upper, value))
 
@@ -63,18 +46,21 @@ class DeviceInterface:
         self.pms5003 = PMS5003()
         self.gas = gas.read_all()
 
-        self.font_size = env_int("DEVICE_DISPLAY_FONT_SIZE", 11)
-        self.font = load_status_font(self.font_size)
-        self.small_font = load_status_font(max(8, self.font_size - 2))
+        font_size = env_int("DEVICE_DISPLAY_FONT_SIZE", 11)
+        self.font = load_status_font(font_size)
+        self.small_font = load_status_font(max(8, font_size - 2))
 
         # Create LCD instance
-        self.disp = ST7735.ST7735(
+        self.disp = ST7735(
             port=0, cs=1, dc=9, backlight=12, rotation=270, spi_speed_hz=10000000
         )
 
         # Initialize display
         self.disp.begin()
-        self._set_backlight(clamp(env_float("DEVICE_DISPLAY_BACKLIGHT", 0.35), 0, 1))
+        try:
+            self.disp.set_backlight(clamp(env_float("DEVICE_DISPLAY_BACKLIGHT", 0.35), 0, 1))
+        except Exception as exc:
+            logging.warning("Failed to set display backlight: %s", exc)
 
         # Width and height to calculate text position
         self.WIDTH = self.disp.width
@@ -130,10 +116,9 @@ class DeviceInterface:
 
         return values
 
-    def display_status(self, values=None):
+    def display_status(self, values):
         """Display latest sensor metrics with a dark, low-glare palette."""
         wifi_connected = self._wifi_connected()
-        values = values or {}
         alert_state = self._display_alert_state(values, wifi_connected)
 
         background = (0, 0, 0) if alert_state == "ok" else (24, 0, 0)
@@ -164,21 +149,6 @@ class DeviceInterface:
             draw.text((x, y + 11), value, font=self.font, fill=text_colour)
 
         self.disp.display(img)
-
-    def _set_backlight(self, level):
-        set_backlight = getattr(self.disp, "set_backlight", None)
-        if not callable(set_backlight):
-            logging.info("Display driver does not expose backlight dimming")
-            return
-        try:
-            set_backlight(level)
-        except TypeError:
-            try:
-                set_backlight(level > 0)
-            except Exception as exc:
-                logging.warning("Failed to set display backlight: %s", exc)
-        except Exception as exc:
-            logging.warning("Failed to set display backlight: %s", exc)
 
     def _wifi_connected(self):
         now = time.monotonic()

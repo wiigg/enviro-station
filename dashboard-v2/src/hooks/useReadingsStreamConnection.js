@@ -3,8 +3,7 @@ import { buildReadStreamUrl } from "../lib/dashboardApi";
 import {
   CONNECTION_STATUS_CHECK_INTERVAL_MS,
   DASHBOARD_DEVICE_ID,
-  STREAM_WINDOW_IDS,
-  WINDOW_OPTIONS_BY_ID
+  WINDOW_OPTIONS
 } from "../lib/dashboardConfig";
 import { appendReadingForWindow } from "../lib/dashboardTransforms";
 import { normalizeReading } from "../lib/readings";
@@ -52,21 +51,20 @@ export function useReadingsStreamConnection({
 
           latestLiveReadingAtRef.current = reading.timestamp;
 
-          for (const targetWindowId of STREAM_WINDOW_IDS) {
-            const targetWindow = WINDOW_OPTIONS_BY_ID[targetWindowId];
-            const cacheEntry = historyCacheRef.current[targetWindowId];
+          for (const targetWindow of WINDOW_OPTIONS) {
+            const cacheEntry = historyCacheRef.current[targetWindow.id];
             const nextReadings = appendReadingForWindow(
               cacheEntry?.readings ?? [],
               reading,
               targetWindow
             );
 
-            historyCacheRef.current[targetWindowId] = {
+            historyCacheRef.current[targetWindow.id] = {
               ...cacheEntry,
               readings: nextReadings
             };
 
-            if (selectedWindowIdRef.current === targetWindowId) {
+            if (selectedWindowIdRef.current === targetWindow.id) {
               setReadings(nextReadings);
             }
           }
@@ -79,7 +77,6 @@ export function useReadingsStreamConnection({
       };
 
       eventSource.addEventListener("reading", handleReading);
-      eventSource.onmessage = handleReading;
 
       eventSource.onopen = () => {
         streamConnectedRef.current = true;

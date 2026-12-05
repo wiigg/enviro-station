@@ -1,5 +1,5 @@
 import { memo, useId, useMemo, useRef, useState } from "react";
-import { LIVE_SOURCE_WINDOW_IDS, WINDOW_OPTIONS_BY_ID } from "../../lib/dashboardConfig";
+import { WINDOW_OPTIONS_BY_ID } from "../../lib/dashboardConfig";
 import "../../styles/trends.css";
 
 const METRICS = {
@@ -411,7 +411,7 @@ export default memo(function TrendPanels({
 }) {
   const climateMetric = primaryMetric === "humidity" ? METRICS.humidity : METRICS.temperature;
   const particles = particleMetric === "pm10" ? METRICS.pm10 : METRICS.pm2;
-  const isLive = LIVE_SOURCE_WINDOW_IDS.has(selectedWindow.id);
+  const isLive = selectedWindow.id === "live";
   const averageMs = selectedWindow.trendAverageWindowMs
     ?? WINDOW_OPTIONS_BY_ID[selectedWindow.id].trendAverageWindowMs;
   const minutes = averageMs / 60_000;

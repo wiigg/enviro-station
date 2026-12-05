@@ -316,10 +316,6 @@ func (scheduler *InsightsScheduler) OnBatch(readings []SensorReading) {
 	}
 }
 
-func (scheduler *InsightsScheduler) shouldTriggerFromReading(reading SensorReading) bool {
-	return scheduler.triggerFromReading(reading) == "event"
-}
-
 func (scheduler *InsightsScheduler) triggerFromReading(reading SensorReading) string {
 	now := time.Now()
 

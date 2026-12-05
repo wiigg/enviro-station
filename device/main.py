@@ -6,21 +6,10 @@ import time
 from dotenv import load_dotenv
 
 from backend_transmitter import BackendTransmitter
-from device_utilities import get_serial_number, check_wifi
 from device_interface import DeviceInterface
+from device_utilities import check_wifi, env_int, get_serial_number
 
 UPDATE_INTERVAL = 1  # seconds
-
-
-def env_int(name, fallback):
-    raw_value = os.getenv(name)
-    if raw_value is None:
-        return fallback
-    try:
-        parsed = int(raw_value)
-    except ValueError:
-        return fallback
-    return parsed
 
 
 def env_bool(name, fallback):

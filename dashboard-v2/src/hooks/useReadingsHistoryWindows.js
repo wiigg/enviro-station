@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { buildReadRequestOptions, parseJSONResponse } from "../lib/dashboardApi";
-import { DASHBOARD_DEVICE_ID, LIVE_SOURCE_WINDOW_IDS } from "../lib/dashboardConfig";
+import { DASHBOARD_DEVICE_ID } from "../lib/dashboardConfig";
 import { buildHistoryUrl, mergeReadingsForWindow } from "../lib/dashboardTransforms";
 import { normalizeReadings } from "../lib/readings";
 
@@ -34,7 +34,7 @@ async function fetchWindowReadings(backendBaseUrl, windowOption, signal) {
   }
 
   const sources = [normalizeReadings(payload.readings)];
-  if (!LIVE_SOURCE_WINDOW_IDS.has(windowOption.id) && !signal.aborted) {
+  if (windowOption.id !== "live" && !signal.aborted) {
     const liveUrl = buildLiveOverlayUrl(backendBaseUrl, windowOption);
     try {
       const liveResponse = await fetch(liveUrl, options);
@@ -67,7 +67,7 @@ export function useReadingsHistoryWindows({
 }) {
   useEffect(() => {
     const { id, cacheTtlMs } = selectedWindow;
-    const isLive = LIVE_SOURCE_WINDOW_IDS.has(id);
+    const isLive = id === "live";
     const abortController = new AbortController();
     const { signal } = abortController;
     let timer = null;

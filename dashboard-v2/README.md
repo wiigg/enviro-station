@@ -8,17 +8,11 @@ Choose a range under Reading trends to update the charts and sensor comparisons.
 
 ## Environment
 
-Use `dashboard-v2/.env.example` as the baseline.
-
-Required variable:
-
-```bash
-VITE_BACKEND_URL=http://localhost:8080
-```
-
-Optional variables:
+All dashboard variables are optional. To override the defaults, copy
+`dashboard-v2/.env.example` to `.env` in the same directory.
 
 ```bash
+VITE_BACKEND_URL=
 VITE_READ_API_KEY=
 VITE_DEVICE_ID=
 VITE_DEVICE_LABEL=Primary station
@@ -32,9 +26,8 @@ For production Fly deployments, prefer the same-origin Nginx proxy in
 `deploy/fly/dashboard.fly.toml`; it injects `READ_API_KEY` server-side so the
 read key is not embedded in browser JavaScript.
 
-If `VITE_BACKEND_URL` is unset:
-- local Vite dev uses `http://localhost:8080`
-- hosted builds default to same-origin
+`VITE_BACKEND_URL` overrides the API address. Local Vite development defaults
+to port 8080 on localhost. Hosted builds default to the dashboard's own origin.
 
 ## Data loading behaviour
 
@@ -43,7 +36,6 @@ If `VITE_BACKEND_URL` is unset:
 - Client-side chart downsampling uses multi-metric LTTB-style selection so particulate, temperature, and humidity spikes are less likely to disappear.
 - Opening `Live` reads the backend’s in-memory buffer and connects to SSE. Historical windows load from Postgres on first selection.
 - SSE updates the charts between durable writes. The selected historical window checks Postgres every 30 minutes to match the default device batch interval. Background tabs pause those checks and fetch overdue history when visible again.
-- Insights are cached in `sessionStorage` and revalidated in the background.
 - Ops feed reads the backend live ops buffer and refreshes every 5 minutes to avoid keeping Postgres compute warm.
 
 ## Container reverse proxy
@@ -67,7 +59,6 @@ This keeps browser traffic same-origin while backend access stays server-side.
 
 ```bash
 cd dashboard-v2
-cp .env.example .env
 npm install
 npm run dev
 ```

@@ -53,9 +53,6 @@ export const WINDOW_OPTIONS_BY_ID = Object.fromEntries(
   WINDOW_OPTIONS.map((windowOption) => [windowOption.id, windowOption])
 );
 
-export const STREAM_WINDOW_IDS = ["live", "1h", "24h", "7d"];
-export const LIVE_SOURCE_WINDOW_IDS = new Set(["live"]);
-
 export const INSIGHT_POLL_INTERVAL_MS = MINUTE_MS;
 export const INSIGHT_MAX_ITEMS = 3;
 export const INSIGHT_DIAGNOSTIC_STALE_AFTER_MS = 2 * HOUR_MS;

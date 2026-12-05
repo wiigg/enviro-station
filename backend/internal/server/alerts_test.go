@@ -1208,7 +1208,7 @@ func TestAlertSchemaRequiresAtLeastOneInsight(t *testing.T) {
 }
 
 func TestFallbackStableAlertProducesInsight(t *testing.T) {
-	alert := fallbackStableAlert([]SensorReading{
+	summary := buildAlertSummary([]SensorReading{
 		{
 			Timestamp:   1738886400,
 			Temperature: 22.3,
@@ -1217,6 +1217,7 @@ func TestFallbackStableAlertProducesInsight(t *testing.T) {
 			PM10:        5.1,
 		},
 	})
+	alert := fallbackStableAlertFromSummary(summary)
 
 	if alert.Kind != "insight" {
 		t.Fatalf("expected kind insight, got %q", alert.Kind)

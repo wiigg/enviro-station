@@ -1,4 +1,15 @@
+import os
 from subprocess import check_output
+
+
+def env_int(name, fallback):
+    raw_value = os.getenv(name)
+    if raw_value is None:
+        return fallback
+    try:
+        return int(raw_value)
+    except ValueError:
+        return fallback
 
 
 def get_cpu_temperature():

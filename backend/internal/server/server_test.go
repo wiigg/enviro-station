@@ -231,6 +231,15 @@ func TestDecodeReadingSetsDefaultDeviceID(t *testing.T) {
 	}
 }
 
+func TestDecodeReadingRejectsFractionalTimestamp(t *testing.T) {
+	for _, timestamp := range []string{`"1738886400.5"`, `1738886400.5`} {
+		payload := strings.Replace(validReadingPayload, `"1738886400"`, timestamp, 1)
+		if _, err := DecodeReading([]byte(payload)); err == nil {
+			t.Errorf("accepted fractional timestamp %s", timestamp)
+		}
+	}
+}
+
 func TestDecodeReadingAcceptsDeviceID(t *testing.T) {
 	reading, err := DecodeReading([]byte(`{
 		"device_id":"pi-abc",
@@ -422,7 +431,8 @@ func TestHandleLivePublishesWithoutPersisting(t *testing.T) {
 func TestHandleLiveUpdatesInsightsEngine(t *testing.T) {
 	store := &fakeStore{}
 	insights := &fakeInsightsEngine{}
-	api := NewAPI(store, "secret", WithInsightsEngine(insights))
+	api := NewAPI(store, "secret")
+	api.insightsEngine = insights
 	handler := api.Handler()
 
 	request := httptest.NewRequest(http.MethodPost, "/api/live", bytes.NewBufferString(`{
@@ -1116,7 +1126,8 @@ func TestHandleAlertsReturnsAnalyzedAlerts(t *testing.T) {
 			},
 		},
 	}
-	api := NewAPI(store, "secret", WithInsightsEngine(engine))
+	api := NewAPI(store, "secret")
+	api.insightsEngine = engine
 	handler := api.Handler()
 
 	request := httptest.NewRequest(http.MethodGet, "/api/insights?limit=1", nil)
@@ -1161,7 +1172,8 @@ func TestHandleInsightsRejectsPrivateLocationData(t *testing.T) {
 			Message:  "Outdoor context near " + privatePostcode + ".",
 		}}},
 	}
-	api := NewAPI(&fakeStore{}, "secret", WithInsightsEngine(engine))
+	api := NewAPI(&fakeStore{}, "secret")
+	api.insightsEngine = engine
 	request := httptest.NewRequest(http.MethodGet, "/api/insights", nil)
 	response := httptest.NewRecorder()
 
@@ -1189,7 +1201,8 @@ func TestHandleInsightsDefaultsToThreeItems(t *testing.T) {
 			},
 		},
 	}
-	api := NewAPI(store, "secret", WithInsightsEngine(engine))
+	api := NewAPI(store, "secret")
+	api.insightsEngine = engine
 	handler := api.Handler()
 
 	request := httptest.NewRequest(http.MethodGet, "/api/insights", nil)
@@ -1223,7 +1236,8 @@ func TestHandleInsightsRejectsLimitAboveThree(t *testing.T) {
 			},
 		},
 	}
-	api := NewAPI(store, "secret", WithInsightsEngine(engine))
+	api := NewAPI(store, "secret")
+	api.insightsEngine = engine
 	handler := api.Handler()
 
 	request := httptest.NewRequest(http.MethodGet, "/api/insights?limit=4", nil)
@@ -1238,7 +1252,8 @@ func TestHandleInsightsRejectsLimitAboveThree(t *testing.T) {
 func TestHandleAlertsReturnsServiceUnavailableWhenSnapshotNotReady(t *testing.T) {
 	store := &fakeStore{}
 	engine := &fakeInsightsEngine{ready: false}
-	api := NewAPI(store, "secret", WithInsightsEngine(engine))
+	api := NewAPI(store, "secret")
+	api.insightsEngine = engine
 	handler := api.Handler()
 
 	request := httptest.NewRequest(http.MethodGet, "/api/insights", nil)
@@ -1262,7 +1277,8 @@ func TestHandleInsightsAllowsDefaultReadRateBurst(t *testing.T) {
 			},
 		},
 	}
-	api := NewAPI(store, "secret", WithInsightsEngine(engine))
+	api := NewAPI(store, "secret")
+	api.insightsEngine = engine
 	handler := api.Handler()
 
 	for index := 0; index < 30; index++ {

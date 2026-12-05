@@ -68,12 +68,6 @@ func WithAlertAnalyzer(analyzer AlertAnalyzer) APIOption {
 	}
 }
 
-func WithInsightsEngine(engine InsightsEngine) APIOption {
-	return func(api *API) {
-		api.insightsEngine = engine
-	}
-}
-
 func WithInsightsSchedulerConfig(config InsightsSchedulerConfig) APIOption {
 	return func(api *API) {
 		api.insightsSchedulerConfig = config
@@ -133,7 +127,7 @@ func NewAPI(store Store, ingestAPIKey string, options ...APIOption) *API {
 	}
 	api.live = newLiveBuffer(api.liveBufferLimit)
 
-	if api.insightsEngine == nil && api.alertAnalyzer != nil {
+	if api.alertAnalyzer != nil {
 		scheduler := NewInsightsScheduler(
 			store,
 			api.alertAnalyzer,
