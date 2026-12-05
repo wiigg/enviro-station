@@ -1,22 +1,54 @@
 package server
 
-import "sync"
+import (
+	"errors"
+	"sync"
+)
+
+var (
+	errStreamCapacity    = errors.New("live stream capacity reached")
+	errClientStreamLimit = errors.New("too many live streams for this client")
+)
+
+type streamSubscriber struct {
+	deviceID string
+	clientIP string
+}
 
 type streamHub struct {
-	mu          sync.RWMutex
-	subscribers map[chan SensorReading]string
+	mu                  sync.RWMutex
+	subscribers         map[chan SensorReading]streamSubscriber
+	maxStreams          int
+	maxStreamsPerClient int
 }
 
-func newStreamHub() *streamHub {
-	return &streamHub{subscribers: make(map[chan SensorReading]string)}
+func newStreamHub(maxStreams, maxStreamsPerClient int) *streamHub {
+	return &streamHub{
+		subscribers:         make(map[chan SensorReading]streamSubscriber),
+		maxStreams:          maxStreams,
+		maxStreamsPerClient: maxStreamsPerClient,
+	}
 }
 
-func (hub *streamHub) subscribe(deviceID string) (chan SensorReading, func()) {
-	channel := make(chan SensorReading, 64)
-
+func (hub *streamHub) trySubscribe(deviceID, clientIP string) (<-chan SensorReading, func(), error) {
 	hub.mu.Lock()
-	hub.subscribers[channel] = deviceID
-	hub.mu.Unlock()
+	defer hub.mu.Unlock()
+
+	if len(hub.subscribers) >= hub.maxStreams {
+		return nil, nil, errStreamCapacity
+	}
+	clientStreams := 0
+	for _, subscriber := range hub.subscribers {
+		if subscriber.clientIP == clientIP {
+			clientStreams++
+		}
+	}
+	if clientStreams >= hub.maxStreamsPerClient {
+		return nil, nil, errClientStreamLimit
+	}
+
+	channel := make(chan SensorReading, 64)
+	hub.subscribers[channel] = streamSubscriber{deviceID: deviceID, clientIP: clientIP}
 
 	unsubscribe := func() {
 		hub.mu.Lock()
@@ -27,19 +59,19 @@ func (hub *streamHub) subscribe(deviceID string) (chan SensorReading, func()) {
 		hub.mu.Unlock()
 	}
 
-	return channel, unsubscribe
+	return channel, unsubscribe, nil
 }
 
 func (hub *streamHub) publish(reading SensorReading) {
 	hub.mu.RLock()
 	defer hub.mu.RUnlock()
 
-	for subscriber, deviceID := range hub.subscribers {
-		if deviceID != "" && deviceID != reading.DeviceID {
+	for channel, subscriber := range hub.subscribers {
+		if subscriber.deviceID != "" && subscriber.deviceID != reading.DeviceID {
 			continue
 		}
 		select {
-		case subscriber <- reading:
+		case channel <- reading:
 		default:
 		}
 	}
@@ -54,8 +86,8 @@ func (hub *streamHub) subscriberCount(deviceID string) int {
 	}
 
 	count := 0
-	for _, subscriberDeviceID := range hub.subscribers {
-		if subscriberDeviceID == "" || subscriberDeviceID == deviceID {
+	for _, subscriber := range hub.subscribers {
+		if subscriber.deviceID == "" || subscriber.deviceID == deviceID {
 			count++
 		}
 	}

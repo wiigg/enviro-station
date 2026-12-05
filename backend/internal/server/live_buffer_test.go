@@ -7,7 +7,7 @@ import (
 
 func TestPublishLiveSkipsStaleReadingForDevice(t *testing.T) {
 	api := NewAPI(&fakeStore{}, "secret")
-	channel, unsubscribe := api.stream.subscribe("pi-1")
+	channel, unsubscribe := subscribeForTest(t, api.stream, "pi-1")
 	defer unsubscribe()
 
 	api.publishLive(SensorReading{DeviceID: "pi-1", Timestamp: 200, PM2: 4})
@@ -35,7 +35,7 @@ func TestPublishLiveSkipsStaleReadingForDevice(t *testing.T) {
 
 func TestPublishLiveAllowsOlderReadingForDifferentDevice(t *testing.T) {
 	api := NewAPI(&fakeStore{}, "secret")
-	channel, unsubscribe := api.stream.subscribe("")
+	channel, unsubscribe := subscribeForTest(t, api.stream, "")
 	defer unsubscribe()
 
 	api.publishLive(SensorReading{DeviceID: "pi-1", Timestamp: 200, PM2: 4})

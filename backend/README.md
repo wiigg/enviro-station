@@ -123,6 +123,12 @@ Use `deploy/fly/backend.fly.toml` as the Fly template. It keeps one small Machin
 warm for reliable live telemetry, uses `fly scale count 1` as the scale-out cap,
 reduces Neon connection pressure, and sets `DATABASE_CONNECT_ON_START=false`.
 
+The API accepts up to 8 active dashboard streams per process and 2 per client IP,
+across all device filters. With Fly's 20-request limit, at least 12 slots remain
+available to uploads and other requests. Extra stream requests receive HTTP 429
+at the client limit or HTTP 503 when the process is full, with a `Retry-After`
+of 15 seconds. Closing a stream immediately frees its slot.
+
 ## Data retention
 
 Raw readings retention is managed automatically by the backend process.

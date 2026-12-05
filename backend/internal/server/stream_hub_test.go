@@ -6,9 +6,18 @@ import (
 	"time"
 )
 
+func subscribeForTest(t *testing.T, hub *streamHub, deviceID string) (<-chan SensorReading, func()) {
+	t.Helper()
+	channel, unsubscribe, err := hub.trySubscribe(deviceID, "test-client")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return channel, unsubscribe
+}
+
 func TestStreamHubPublishDeliversReading(t *testing.T) {
-	hub := newStreamHub()
-	channel, unsubscribe := hub.subscribe("")
+	hub := newStreamHub(maxActiveStreams, maxStreamsPerIP)
+	channel, unsubscribe := subscribeForTest(t, hub, "")
 	defer unsubscribe()
 
 	reading := SensorReading{Timestamp: 1738886400, Temperature: 22.4}
@@ -25,8 +34,8 @@ func TestStreamHubPublishDeliversReading(t *testing.T) {
 }
 
 func TestStreamHubPublishFiltersByDevice(t *testing.T) {
-	hub := newStreamHub()
-	channel, unsubscribe := hub.subscribe("pi-2")
+	hub := newStreamHub(maxActiveStreams, maxStreamsPerIP)
+	channel, unsubscribe := subscribeForTest(t, hub, "pi-2")
 	defer unsubscribe()
 
 	hub.publish(SensorReading{DeviceID: "pi-1", Timestamp: 1738886400})
@@ -43,10 +52,10 @@ func TestStreamHubPublishFiltersByDevice(t *testing.T) {
 }
 
 func TestStreamHubSubscriberCountIncludesUnfilteredSubscribers(t *testing.T) {
-	hub := newStreamHub()
-	_, unsubscribeAll := hub.subscribe("")
+	hub := newStreamHub(maxActiveStreams, maxStreamsPerIP)
+	_, unsubscribeAll := subscribeForTest(t, hub, "")
 	defer unsubscribeAll()
-	_, unsubscribeDevice := hub.subscribe("pi-1")
+	_, unsubscribeDevice := subscribeForTest(t, hub, "pi-1")
 	defer unsubscribeDevice()
 
 	if got := hub.subscriberCount("pi-1"); got != 2 {
@@ -66,10 +75,10 @@ func TestStreamHubPublishAndUnsubscribeConcurrently(t *testing.T) {
 	)
 
 	for iteration := 0; iteration < iterations; iteration++ {
-		hub := newStreamHub()
+		hub := newStreamHub(subscriberCount, subscriberCount)
 		unsubscribes := make([]func(), 0, subscriberCount)
 		for subscriber := 0; subscriber < subscriberCount; subscriber++ {
-			_, unsubscribe := hub.subscribe("")
+			_, unsubscribe := subscribeForTest(t, hub, "")
 			unsubscribes = append(unsubscribes, unsubscribe)
 		}
 

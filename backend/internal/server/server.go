@@ -23,6 +23,8 @@ const (
 	maxReadingsLimit   = 2500
 	maxOpsEventsLimit  = 200
 	maxInsightsLimit   = 3
+	maxActiveStreams   = 8
+	maxStreamsPerIP    = 2
 )
 
 type readingsRangeStore interface {
@@ -119,7 +121,7 @@ func NewAPI(store Store, ingestAPIKey string, options ...APIOption) *API {
 	api := &API{
 		store:                   store,
 		ingestAPIKey:            normalizedIngestAPIKey,
-		stream:                  newStreamHub(),
+		stream:                  newStreamHub(maxActiveStreams, maxStreamsPerIP),
 		ops:                     newOpsEventBuffer(maxOpsEventsLimit),
 		readRateLimiter:         newReadRateLimiter(DefaultReadRateLimitConfig()),
 		insightsSchedulerConfig: DefaultInsightsSchedulerConfig(),
@@ -526,14 +528,23 @@ func (api *API) handleStream(response http.ResponseWriter, request *http.Request
 		return
 	}
 
+	deviceID := strings.TrimSpace(request.URL.Query().Get("device_id"))
+	channel, unsubscribe, err := api.stream.trySubscribe(deviceID, api.clientIP(request))
+	if err != nil {
+		response.Header().Set("Retry-After", "15")
+		status := http.StatusServiceUnavailable
+		if errors.Is(err, errClientStreamLimit) {
+			status = http.StatusTooManyRequests
+		}
+		writeError(response, status, err.Error())
+		return
+	}
+	defer unsubscribe()
+
 	response.Header().Set("Content-Type", "text/event-stream")
 	response.Header().Set("Cache-Control", "no-cache")
 	response.Header().Set("Connection", "keep-alive")
 	response.Header().Set("X-Accel-Buffering", "no")
-
-	deviceID := strings.TrimSpace(request.URL.Query().Get("device_id"))
-	channel, unsubscribe := api.stream.subscribe(deviceID)
-	defer unsubscribe()
 
 	if _, err := io.WriteString(response, ": connected\n\n"); err != nil {
 		return

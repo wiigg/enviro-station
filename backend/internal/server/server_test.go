@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -453,7 +454,7 @@ func TestHandleLiveUpdatesInsightsEngine(t *testing.T) {
 func TestHandleLiveStatusReportsStreamSubscribers(t *testing.T) {
 	store := &fakeStore{}
 	api := NewAPI(store, "secret")
-	_, unsubscribe := api.stream.subscribe("")
+	_, unsubscribe := subscribeForTest(t, api.stream, "")
 	defer unsubscribe()
 	handler := api.Handler()
 
@@ -508,6 +509,54 @@ func TestHandleStreamFlushesInitialComment(t *testing.T) {
 	if string(buffer) != ": connected\n\n" {
 		t.Fatalf("expected initial stream comment, got %q", string(buffer))
 	}
+}
+
+func TestStreamLimitsPreserveIngestCapacity(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		store := &fakeStore{}
+		api := NewAPI(store, "secret")
+		api.stream = newStreamHub(2, 1)
+		handler := api.Handler()
+
+		openStream := func(remoteAddr string, wantStatus int) context.CancelFunc {
+			t.Helper()
+			ctx, cancel := context.WithCancel(t.Context())
+			t.Cleanup(cancel)
+			request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/api/stream", nil)
+			request.RemoteAddr = remoteAddr
+			response := httptest.NewRecorder()
+			go handler.ServeHTTP(response, request)
+			synctest.Wait()
+			if response.Code != wantStatus {
+				t.Fatalf("stream from %s: got %d, want %d", remoteAddr, response.Code, wantStatus)
+			}
+			if wantStatus == http.StatusOK {
+				if !response.Flushed {
+					t.Fatal("accepted stream did not flush its initial response")
+				}
+			} else if response.Header().Get("Retry-After") == "" {
+				t.Fatal("rejected stream did not specify Retry-After")
+			}
+			return cancel
+		}
+
+		disconnect := openStream("192.0.2.1:1000", http.StatusOK)
+		openStream("192.0.2.1:1001", http.StatusTooManyRequests)
+		openStream("192.0.2.2:1000", http.StatusOK)
+		openStream("192.0.2.3:1000", http.StatusServiceUnavailable)
+
+		request := httptest.NewRequest(http.MethodPost, "/api/ingest/batch", strings.NewReader("["+validReadingPayload+"]"))
+		request.Header.Set("X-API-Key", "secret")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusAccepted || len(store.added) != 1 {
+			t.Fatalf("ingest at stream capacity: got HTTP %d and %d stored readings", response.Code, len(store.added))
+		}
+
+		disconnect()
+		synctest.Wait()
+		openStream("192.0.2.1:1002", http.StatusOK)
+	})
 }
 
 func TestHandleIngestFallsBackToLiveOnlyWhenDurableStoreUnavailable(t *testing.T) {
