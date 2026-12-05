@@ -5,7 +5,9 @@ and flushes durable batches to Postgres on a timer.
 
 ## Required Environment
 
-- `BACKEND_BASE_URL` (example: `http://localhost:8080`)
+- `BACKEND_BASE_URL` is the final HTTPS address of the API. A path prefix is supported.
+  For development on the Pi, HTTP is allowed on `localhost` or a literal loopback
+  address such as `127.0.0.1` or `[::1]`. Loopback HTTP bypasses configured proxies.
 - `INGEST_API_KEY` (must match backend `INGEST_API_KEY`)
 
 ## Optional Environment
@@ -36,7 +38,14 @@ cd device
 
 `install.sh` installs required OS packages, configures Pi interfaces, installs `uv`,
 creates `device/.venv`, runs `uv sync`, and enables automatic system updates. It
-creates `.env` from `.env.example` when no local environment file exists.
+creates `.env` with mode `0600` and preserves existing values on repeat runs.
+Edit this file as the account that runs the sensor. The service installer also
+sets the file owner to the configured service user.
+
+For an existing installation, run `chmod 600 .env` in the device directory as
+the file owner when updating the source. Confirm the sensor account owns the
+file with `stat -c '%U %a' .env`. If a real key was shared or sent over remote
+HTTP, rotate it on the backend and the Pi.
 
 For the Enviro+ display, ensure these settings are present in the applicable
 `[all]` section of `/boot/firmware/config.txt`, then reboot:
@@ -102,6 +111,9 @@ values remain in the transport payload for compatibility but are marked unavaila
 the backend and dashboard exclude them from particulate monitoring and insights.
 Durable writes are queued locally and flushed to Postgres in timed batches.
 If the backend is unavailable, queued readings are retried on the next flush.
+The transmitter treats redirects as failed requests. If the API moves, update
+`BACKEND_BASE_URL` to its final HTTPS address. Pending batches remain queued
+until the backend confirms storage.
 The device display uses a black background for normal readings and dark red only
 for Wi-Fi or particulate alerts. Wi-Fi status and serial text are cached so the
 display refresh does not shell out every second.

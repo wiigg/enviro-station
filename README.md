@@ -24,8 +24,8 @@ Enviro Station is an air quality monitoring platform with three services:
 
 ## Environment Files
 
-Each service tracks a single template file: `.env.example`.
-Create a local runtime file by copying it to `.env`.
+Each service tracks a template in `.env.example`. The device installer creates
+a private `.env` for the Pi. For the backend and dashboard, copy the template to `.env`.
 
 ## Outdoor Location Privacy
 
@@ -66,7 +66,7 @@ npm run dev
 ```bash
 cd device
 ./install.sh
-cp .env.example .env
+# Edit .env with the backend's HTTPS URL and ingest key.
 uv run python main.py
 ```
 

@@ -1,11 +1,47 @@
+import ipaddress
 import json
 import logging
 import os
+import re
 import tempfile
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+
+
+class _RejectRedirects(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _backend_opener(base_url):
+    invalid_url = "BACKEND_BASE_URL must be an absolute URL with a host and optional path"
+    if re.search(r"[\x00-\x20\x7f\\?#]", base_url):
+        raise ValueError(invalid_url)
+    try:
+        backend = urllib.parse.urlsplit(base_url)
+        port = backend.port
+    except ValueError:
+        raise ValueError(invalid_url) from None
+    host_and_port = re.fullmatch(r"(?:\[[0-9a-fA-F:.]+\]|[\w.-]+)(?::[0-9]+)?", backend.netloc)
+    if not host_and_port or port == 0:
+        raise ValueError(invalid_url)
+
+    if backend.scheme == "https":
+        return urllib.request.build_opener(_RejectRedirects())
+    if backend.scheme == "http":
+        host = backend.hostname
+        try:
+            loopback = ipaddress.ip_address(host).is_loopback
+        except ValueError:
+            loopback = host == "localhost"
+        if loopback:
+            # Plaintext development traffic must stay local even when HTTP_PROXY is set.
+            return urllib.request.build_opener(
+                _RejectRedirects(), urllib.request.ProxyHandler({})
+            )
+    raise ValueError("BACKEND_BASE_URL requires HTTPS except for loopback HTTP")
 
 
 class BackendTransmitter:
@@ -30,6 +66,7 @@ class BackendTransmitter:
         if not api_key:
             raise ValueError("INGEST_API_KEY is required")
 
+        self._opener = _backend_opener(base_url)
         self.api_key = api_key
         self.device_id = str(device_id or "default")
         base_url = base_url.rstrip("/")
@@ -182,19 +219,20 @@ class BackendTransmitter:
         )
 
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
+            with self._opener.open(request, timeout=self.timeout_seconds) as response:
                 if response.status < 200 or response.status >= 300:
                     logging.warning("Backend returned non-2xx status %s", response.status)
                     return None
                 return json.load(response)
         except urllib.error.HTTPError as exc:
             logging.warning("Backend status request failed with status %s", exc.code)
+            exc.close()
             return None
         except urllib.error.URLError as exc:
-            logging.warning("Backend status request network error: %s", exc.reason)
+            logging.warning("Backend status request network error: %s", type(exc.reason).__name__)
             return None
         except Exception as exc:
-            logging.warning("Unexpected backend status request error: %s", exc)
+            logging.warning("Unexpected backend status request error: %s", type(exc).__name__)
             return None
 
     def _post_json(self, url, payload, *, require_persisted=False):
@@ -210,7 +248,7 @@ class BackendTransmitter:
         )
 
         try:
-            with urllib.request.urlopen(request, timeout=self.timeout_seconds) as response:
+            with self._opener.open(request, timeout=self.timeout_seconds) as response:
                 if response.status < 200 or response.status >= 300:
                     logging.warning("Backend returned non-2xx status %s", response.status)
                     return False
@@ -225,12 +263,13 @@ class BackendTransmitter:
                 return True
         except urllib.error.HTTPError as exc:
             logging.warning("Backend request failed with status %s", exc.code)
+            exc.close()
             return False
         except urllib.error.URLError as exc:
-            logging.warning("Backend request network error: %s", exc.reason)
+            logging.warning("Backend request network error: %s", type(exc.reason).__name__)
             return False
         except Exception as exc:
-            logging.warning("Unexpected backend request error: %s", exc)
+            logging.warning("Unexpected backend request error: %s", type(exc).__name__)
             return False
 
     def _load_pending(self):

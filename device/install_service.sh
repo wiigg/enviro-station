@@ -19,6 +19,14 @@ if [[ ! -f "$PROGRAM_PATH" ]]; then
   exit 1
 fi
 
+if [[ -L .env || ( -e .env && ! -f .env ) ]]; then
+  echo "Expected .env to be a regular file in $WORKING_DIR." >&2
+  exit 1
+elif [[ -f .env ]]; then
+  sudo chown -h -- "$SERVICE_USER" .env
+  sudo -u "$SERVICE_USER" chmod 600 .env
+fi
+
 TEMP_SERVICE="$(mktemp)"
 cp sensor.service.template "$TEMP_SERVICE"
 

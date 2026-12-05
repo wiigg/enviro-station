@@ -9,6 +9,20 @@ if ! command -v apt-get >/dev/null 2>&1; then
   exit 1
 fi
 
+if [[ -L .env || ( -e .env && ! -f .env ) ]]; then
+  echo "Expected .env to be a regular file in $SCRIPT_DIR." >&2
+  exit 1
+elif [[ -f .env ]]; then
+  chmod 600 .env
+else
+  (
+    umask 077
+    set -o noclobber
+    cat .env.example > .env
+  )
+  echo "Created .env from template. Fill in BACKEND_BASE_URL and INGEST_API_KEY."
+fi
+
 echo "Installing OS dependencies..."
 sudo apt-get update
 sudo apt-get install -y \
@@ -50,11 +64,6 @@ uv venv --python 3.13 .venv
 
 echo "Syncing Python dependencies..."
 uv sync
-
-if [[ ! -f .env ]]; then
-  cp .env.example .env
-  echo "Created .env from template. Fill in BACKEND_BASE_URL and INGEST_API_KEY."
-fi
 
 echo "Device bootstrap complete."
 echo "Run: uv run python main.py"
