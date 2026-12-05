@@ -4,18 +4,20 @@ import (
 	"context"
 	"errors"
 	"log"
+	"math"
 	"sort"
 	"sync"
 	"time"
 )
 
 type InsightsSnapshot struct {
-	Insights        []Alert
-	Source          string
-	GeneratedAt     int64
-	AnalyzedSamples int
-	AnalysisLimit   int
-	Trigger         string
+	Insights        []Alert `json:"insights"`
+	Source          string  `json:"source"`
+	GeneratedAt     int64   `json:"generated_at"`
+	LatestReadingAt int64   `json:"latest_reading_at,omitempty"`
+	AnalyzedSamples int     `json:"analyzed_samples"`
+	AnalysisLimit   int     `json:"analysis_limit"`
+	Trigger         string  `json:"trigger"`
 }
 
 type InsightsEngine interface {
@@ -27,6 +29,10 @@ type InsightsEngine interface {
 type InsightsSnapshotStore interface {
 	SaveInsightsSnapshot(ctx context.Context, snapshot InsightsSnapshot) error
 	LatestInsightsSnapshot(ctx context.Context) (InsightsSnapshot, bool, error)
+}
+
+type rulesAlertAnalyzer interface {
+	AnalyzeRules(context.Context, []SensorReading) ([]Alert, error)
 }
 
 type insightsAnalysisSource string
@@ -103,6 +109,7 @@ type InsightsScheduler struct {
 	lastReading                    *SensorReading
 	recentReadings                 []SensorReading
 	lastAnalyzedSampleAt           int64
+	publishedReading               *SensorReading
 	reportedSeverity               *insightsSeverityState
 	acceptedSeverity               *insightsSeverityState
 	acceptedSeverityAt             int64
@@ -372,8 +379,7 @@ func (scheduler *InsightsScheduler) triggerFromReading(reading SensorReading) st
 	}
 	previousPMAvailable := reportedSeverity.pmAvailable
 	currentPMAvailable := currentSeverity.pmAvailable
-	pm2Delta := 0.0
-	pm10Delta := 0.0
+	pmChange := particulateChangesWithin(scheduler.recentReadings, reading, int64(insightsTrendWindow/time.Minute))
 	pm2SeverityChange := 0
 	pm10SeverityChange := 0
 	if previousPMAvailable && currentPMAvailable {
@@ -385,12 +391,6 @@ func (scheduler *InsightsScheduler) triggerFromReading(reading SensorReading) st
 			reportedSeverity.pm10,
 			currentSeverity.pm10,
 		)
-	}
-	if currentPMAvailable {
-		if pmReference, ok := firstAvailableParticulateReading(scheduler.recentReadings); ok {
-			pm2Delta = reading.PM2 - pmReference.PM2
-			pm10Delta = reading.PM10 - pmReference.PM10
-		}
 	}
 	humiditySeverityChange := severityChange(
 		reportedSeverity.humidity,
@@ -405,8 +405,8 @@ func (scheduler *InsightsScheduler) triggerFromReading(reading SensorReading) st
 		pm10SeverityChange > 0 ||
 		humiditySeverityChange > 0 ||
 		temperatureSeverityChange > 0 ||
-		pm2Delta >= scheduler.config.PM2DeltaTrigger ||
-		pm10Delta >= scheduler.config.PM10DeltaTrigger ||
+		pmChange.pm2 >= scheduler.config.PM2DeltaTrigger ||
+		pmChange.pm10 >= scheduler.config.PM10DeltaTrigger ||
 		movedFurtherFromComfort(windowReference.Humidity, reading.Humidity, scheduler.config.HumidityLowThreshold, scheduler.config.HumidityHighThreshold, scheduler.config.HumidityDeltaTrigger) ||
 		movedFurtherFromComfort(windowReference.Temperature, reading.Temperature, scheduler.config.TemperatureLowThreshold, scheduler.config.TemperatureHighThreshold, scheduler.config.TemperatureDeltaTrigger)
 	improving := (!previousPMAvailable && currentPMAvailable) ||
@@ -414,12 +414,13 @@ func (scheduler *InsightsScheduler) triggerFromReading(reading SensorReading) st
 		pm10SeverityChange < 0 ||
 		humiditySeverityChange < 0 ||
 		temperatureSeverityChange < 0 ||
-		pm2Delta <= -scheduler.config.PM2DeltaTrigger ||
-		pm10Delta <= -scheduler.config.PM10DeltaTrigger ||
+		pmChange.pm2 <= -scheduler.config.PM2DeltaTrigger ||
+		pmChange.pm10 <= -scheduler.config.PM10DeltaTrigger ||
 		movedTowardComfort(windowReference.Humidity, reading.Humidity, scheduler.config.HumidityLowThreshold, scheduler.config.HumidityHighThreshold, scheduler.config.HumidityDeltaTrigger) ||
 		movedTowardComfort(windowReference.Temperature, reading.Temperature, scheduler.config.TemperatureLowThreshold, scheduler.config.TemperatureHighThreshold, scheduler.config.TemperatureDeltaTrigger)
 
-	if !(worsening || improving) {
+	particleCardChanged := scheduler.publishedParticlesChanged(reading)
+	if !(worsening || improving || particleCardChanged) {
 		return ""
 	}
 
@@ -436,11 +437,34 @@ func (scheduler *InsightsScheduler) triggerFromReading(reading SensorReading) st
 	if !urgentChange &&
 		!scheduler.lastEventTrigger.IsZero() &&
 		now.Sub(scheduler.lastEventTrigger) < scheduler.config.EventMinInterval {
+		if _, ok := scheduler.analyzer.(rulesAlertAnalyzer); ok && particleCardChanged {
+			return "particle_update"
+		}
 		return ""
 	}
 
 	scheduler.acceptEventLocked(currentSeverity, reading, now)
 	return "event"
+}
+
+// Compare against the published observation even after a short spike leaves the trend window.
+// The caller holds scheduler.mu.
+func (scheduler *InsightsScheduler) publishedParticlesChanged(reading SensorReading) bool {
+	reported := scheduler.publishedReading
+	if reported == nil || readingsFromDifferentDevices(*reported, reading) ||
+		!particulateAvailable(*reported) || !particulateAvailable(reading) {
+		return false
+	}
+	if math.Abs(reading.PM2-reported.PM2) < scheduler.config.PM2DeltaTrigger &&
+		math.Abs(reading.PM10-reported.PM10) < scheduler.config.PM10DeltaTrigger {
+		return false
+	}
+	for _, alert := range scheduler.snapshot.Insights {
+		if alert.Topic == "air_quality" {
+			return true
+		}
+	}
+	return false
 }
 
 func (scheduler *InsightsScheduler) acceptEventLocked(
@@ -464,29 +488,23 @@ func readingsFromDifferentDevices(previous, current SensorReading) bool {
 	return previous.DeviceID != "" && current.DeviceID != "" && previous.DeviceID != current.DeviceID
 }
 
-func firstAvailableParticulateReading(readings []SensorReading) (SensorReading, bool) {
-	for _, reading := range readings {
-		if particulateAvailable(reading) {
-			return reading, true
-		}
-	}
-	return SensorReading{}, false
-}
-
 func (scheduler *InsightsScheduler) recordRecentReading(reading SensorReading) SensorReading {
 	scheduler.recentReadings = append(scheduler.recentReadings, reading)
-	cutoff := reading.Timestamp - int64(insightsTrendWindow/time.Second)
-	referenceIndex := 0
+	cutoff := readingTimestampSeconds(reading.Timestamp) - int64(insightsTrendWindow/time.Second)
+	referenceIndex, firstRetained := 0, 0
 	for index, candidate := range scheduler.recentReadings {
-		if candidate.Timestamp > cutoff {
+		candidateAt := readingTimestampSeconds(candidate.Timestamp)
+		if candidateAt > cutoff {
 			break
 		}
 		referenceIndex = index
+		if candidateAt < cutoff-particulateReferenceGraceSeconds {
+			firstRetained = index
+		}
 	}
-	if referenceIndex > 0 {
-		scheduler.recentReadings = scheduler.recentReadings[referenceIndex:]
-	}
-	return scheduler.recentReadings[0]
+	reference := scheduler.recentReadings[referenceIndex]
+	scheduler.recentReadings = scheduler.recentReadings[firstRetained:]
+	return reference
 }
 
 type metricSeverity int
@@ -669,7 +687,8 @@ func (scheduler *InsightsScheduler) recompute(trigger string) {
 		return
 	}
 
-	latestSampleAt := latestTimestamp(readings)
+	latest := readings[len(readings)-1]
+	latestSampleAt := latest.Timestamp
 	scheduler.mu.Lock()
 	if trigger == "warmup" &&
 		latestSampleAt <= scheduler.lastScheduledAttemptedSampleAt &&
@@ -684,13 +703,22 @@ func (scheduler *InsightsScheduler) recompute(trigger string) {
 		}
 	}
 	alreadyAnalyzed := scheduler.lastAnalyzedSampleAt > 0 && latestSampleAt <= scheduler.lastAnalyzedSampleAt
+	obsoleteCorrection := trigger == "particle_update" && !scheduler.publishedParticlesChanged(latest)
 	scheduler.mu.Unlock()
-	if (trigger == "interval" || trigger == "event" || trigger == "warmup") && alreadyAnalyzed {
-		scheduler.completeEventAttempt(eventAttemptGeneration, readings[len(readings)-1])
+	if obsoleteCorrection {
+		return
+	}
+	needsNewReading := trigger == "interval" || trigger == "event" || trigger == "warmup" || trigger == "particle_update"
+	if needsNewReading && alreadyAnalyzed {
+		scheduler.completeEventAttempt(eventAttemptGeneration, latest)
 		return
 	}
 
-	alerts, err := scheduler.analyzer.Analyze(ctx, readings)
+	analyze := scheduler.analyzer.Analyze
+	if trigger == "particle_update" {
+		analyze = scheduler.analyzer.(rulesAlertAnalyzer).AnalyzeRules
+	}
+	alerts, err := analyze(ctx, readings)
 	if err != nil {
 		scheduler.failEventAttempt(eventAttemptGeneration)
 		log.Printf("insights recompute failed to analyze readings: %v", err)
@@ -706,36 +734,26 @@ func (scheduler *InsightsScheduler) recompute(trigger string) {
 		Insights:        cloneAlerts(alerts),
 		Source:          scheduler.analyzer.Source(),
 		GeneratedAt:     time.Now().UnixMilli(),
+		LatestReadingAt: readingTimestampSeconds(latestSampleAt),
 		AnalyzedSamples: len(readings),
 		AnalysisLimit:   scheduler.config.AnalysisLimit,
 		Trigger:         trigger,
 	}
-	var latestAnalyzed *SensorReading
-	if len(readings) > 0 {
-		latest := readings[len(readings)-1]
-		latestAnalyzed = &latest
-	}
 	scheduler.mu.Lock()
 	scheduler.snapshot = snapshot
+	scheduler.publishedReading = &latest
 	scheduler.hasSnapshot = true
-	if latestAnalyzed != nil {
-		if latestAnalyzed.Timestamp > scheduler.lastAnalyzedSampleAt {
-			scheduler.lastAnalyzedSampleAt = latestAnalyzed.Timestamp
+	scheduler.lastAnalyzedSampleAt = max(scheduler.lastAnalyzedSampleAt, latestSampleAt)
+	analysisMatchesCurrentDevice := scheduler.lastReading == nil || !readingsFromDifferentDevices(*scheduler.lastReading, latest)
+	if analysisMatchesCurrentDevice {
+		severity := scheduler.severityState(latest)
+		scheduler.reportedSeverity = &severity
+		if scheduler.acceptedSeverity != nil && scheduler.readingCoversAcceptedEvent(latest) {
+			scheduler.clearAcceptedSeverityLocked()
 		}
-		analysisMatchesCurrentDevice := scheduler.lastReading == nil ||
-			!readingsFromDifferentDevices(*scheduler.lastReading, *latestAnalyzed)
-		if analysisMatchesCurrentDevice {
-			severity := scheduler.severityState(*latestAnalyzed)
-			scheduler.reportedSeverity = &severity
-			if scheduler.acceptedSeverity != nil && scheduler.readingCoversAcceptedEvent(*latestAnalyzed) {
-				scheduler.clearAcceptedSeverityLocked()
-			}
-		}
-		analysisIsCurrent := analysisMatchesCurrentDevice && (scheduler.lastReading == nil ||
-			latestAnalyzed.Timestamp >= scheduler.lastReading.Timestamp)
-		if analysisIsCurrent {
-			scheduler.lastReading = latestAnalyzed
-			scheduler.recentReadings = []SensorReading{*latestAnalyzed}
+		if scheduler.lastReading == nil || latestSampleAt >= scheduler.lastReading.Timestamp {
+			scheduler.lastReading = &latest
+			scheduler.recentReadings = []SensorReading{latest}
 		}
 	}
 	scheduler.mu.Unlock()
@@ -820,7 +838,7 @@ func (scheduler *InsightsScheduler) analysisReadings(
 		}
 		return nil, insightsAnalysisSourceDurable, ErrStoreUnavailable
 	}
-	if (trigger == "event" || trigger == "warmup" || trigger == "outdoor" || trigger == "outdoor_initial") && len(liveReadings) > 0 {
+	if (trigger == "event" || trigger == "particle_update" || trigger == "warmup" || trigger == "outdoor" || trigger == "outdoor_initial") && len(liveReadings) > 0 {
 		return liveReadings, insightsAnalysisSourceLive, nil
 	}
 
@@ -854,7 +872,9 @@ func trimLatestReadings(readings []SensorReading, limit int) []SensorReading {
 	}
 
 	output := make([]SensorReading, len(readings))
-	copy(output, readings)
+	for index, reading := range readings {
+		output[index] = reading
+	}
 	sort.SliceStable(output, func(left, right int) bool {
 		if output[left].Timestamp == output[right].Timestamp {
 			return output[left].DeviceID < output[right].DeviceID

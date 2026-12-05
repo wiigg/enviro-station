@@ -101,6 +101,9 @@ function buildParticulateCheck(particulateAvailable) {
 }
 
 function insightTriggerLabel(trigger) {
+  if (trigger === "particle_update") {
+    return "after particle levels changed";
+  }
   if (trigger === "event") {
     return "after a sensor change";
   }
@@ -116,8 +119,25 @@ function insightTriggerLabel(trigger) {
   return "";
 }
 
+export function insightFreshnessWarning(generatedAt, latestReadingAt, now = Date.now()) {
+  if (latestReadingAt > 0 && now - latestReadingAt > INSIGHT_DIAGNOSTIC_STALE_AFTER_MS) {
+    return {
+      summary: `The newest reading in this analysis is from ${formatAge(latestReadingAt, now)}.`,
+      action: "Check recent station readings and backend insight logs."
+    };
+  }
+  if (generatedAt > 0 && now - generatedAt > INSIGHT_DIAGNOSTIC_STALE_AFTER_MS) {
+    return {
+      summary: `Last refreshed ${formatAge(generatedAt, now)}.`,
+      action: "Check backend insight logs. The safety refresh should run every hour."
+    };
+  }
+  return null;
+}
+
 function buildInsightsCheck({
   insightGeneratedAt,
+  insightLatestReadingAt,
   insightTrigger,
   insights,
   insightsError,
@@ -142,7 +162,8 @@ function buildInsightsCheck({
       action: ""
     };
   }
-  if (!insights.length) {
+  const generatedAt = Number(insightGeneratedAt);
+  if (!insights.length && !(generatedAt > 0)) {
     return {
       id: "insights",
       label: "Insights",
@@ -152,18 +173,13 @@ function buildInsightsCheck({
     };
   }
 
-  const generatedAt = Number(insightGeneratedAt);
-  if (
-    Number.isFinite(generatedAt) &&
-    generatedAt > 0 &&
-    now - generatedAt > INSIGHT_DIAGNOSTIC_STALE_AFTER_MS
-  ) {
+  const warning = insightFreshnessWarning(generatedAt, insightLatestReadingAt, now);
+  if (warning) {
     return {
       id: "insights",
       label: "Insights",
       state: "warn",
-      summary: `Last refreshed ${formatAge(generatedAt, now)}.`,
-      action: "Check backend insight logs; the safety refresh should run every hour."
+      ...warning
     };
   }
 
@@ -177,7 +193,7 @@ function buildInsightsCheck({
     id: "insights",
     label: "Insights",
     state: "ok",
-    summary: `Insights ready${updated}${reason}.`,
+    summary: `${insights.length ? "Insights ready" : "No active insights"}${updated}${reason}.`,
     action: ""
   };
 }
@@ -219,6 +235,7 @@ export function buildDashboardDiagnostics({
   feedError,
   feedItems,
   insightGeneratedAt,
+  insightLatestReadingAt,
   insightTrigger,
   insights,
   insightsError,
@@ -234,6 +251,7 @@ export function buildDashboardDiagnostics({
     buildParticulateCheck(particulateAvailable),
     buildInsightsCheck({
       insightGeneratedAt,
+      insightLatestReadingAt,
       insightTrigger,
       insights,
       insightsError,

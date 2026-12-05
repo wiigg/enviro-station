@@ -508,8 +508,8 @@ func (store *PostgresStore) SaveInsightsSnapshot(ctx context.Context, snapshot I
 
 	const query = `
 INSERT INTO insights_snapshots (
-  snapshot_key, insights, source, generated_at, analyzed_samples, analysis_limit, trigger
-) VALUES ('latest', $1, $2, $3, $4, $5, $6)
+  snapshot_key, insights, source, generated_at, analyzed_samples, analysis_limit, trigger, latest_reading_at
+) VALUES ('latest', $1, $2, $3, $4, $5, $6, NULLIF($7::bigint, 0))
 ON CONFLICT (snapshot_key) DO UPDATE SET
   insights = EXCLUDED.insights,
   source = EXCLUDED.source,
@@ -517,6 +517,7 @@ ON CONFLICT (snapshot_key) DO UPDATE SET
   analyzed_samples = EXCLUDED.analyzed_samples,
   analysis_limit = EXCLUDED.analysis_limit,
   trigger = EXCLUDED.trigger,
+  latest_reading_at = EXCLUDED.latest_reading_at,
   updated_at = NOW()
 `
 
@@ -529,13 +530,14 @@ ON CONFLICT (snapshot_key) DO UPDATE SET
 		snapshot.AnalyzedSamples,
 		snapshot.AnalysisLimit,
 		snapshot.Trigger,
+		snapshot.LatestReadingAt,
 	)
 	return err
 }
 
 func (store *PostgresStore) LatestInsightsSnapshot(ctx context.Context) (InsightsSnapshot, bool, error) {
 	const query = `
-SELECT insights, source, generated_at, analyzed_samples, analysis_limit, trigger
+SELECT insights, source, generated_at, analyzed_samples, analysis_limit, trigger, COALESCE(latest_reading_at, 0)
 FROM insights_snapshots
 WHERE snapshot_key = 'latest'
 `
@@ -549,6 +551,7 @@ WHERE snapshot_key = 'latest'
 		&snapshot.AnalyzedSamples,
 		&snapshot.AnalysisLimit,
 		&snapshot.Trigger,
+		&snapshot.LatestReadingAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {

@@ -1140,8 +1140,9 @@ func TestHandleAlertsReturnsAnalyzedAlerts(t *testing.T) {
 	}
 
 	var payload struct {
-		Insights []Alert `json:"insights"`
-		Source   string  `json:"source"`
+		Insights        []Alert `json:"insights"`
+		Source          string  `json:"source"`
+		LatestReadingAt *int64  `json:"latest_reading_at"`
 	}
 	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
 		t.Fatalf("decode payload: %v", err)
@@ -1149,6 +1150,9 @@ func TestHandleAlertsReturnsAnalyzedAlerts(t *testing.T) {
 
 	if payload.Source != "openai" {
 		t.Fatalf("expected source openai, got %q", payload.Source)
+	}
+	if payload.LatestReadingAt != nil {
+		t.Fatalf("expected unknown reading time for an older snapshot, got %d", *payload.LatestReadingAt)
 	}
 	if len(payload.Insights) != 1 {
 		t.Fatalf("expected exactly one insight, got %d", len(payload.Insights))
@@ -1158,6 +1162,37 @@ func TestHandleAlertsReturnsAnalyzedAlerts(t *testing.T) {
 	}
 	if payload.Insights[0].Kind != "alert" {
 		t.Fatalf("expected alert kind, got %q", payload.Insights[0].Kind)
+	}
+}
+
+func TestInsightsOutdoorRefreshReportsLatestIndoorReadingTime(t *testing.T) {
+	const latestReadingAt = 1738886400
+	store := &fakeStore{latest: []SensorReading{
+		{Timestamp: (latestReadingAt - 60) * 1000},
+		{Timestamp: latestReadingAt*1000 + 123},
+	}}
+	scheduler := NewInsightsScheduler(store, &fakeAlertAnalyzer{}, DefaultInsightsSchedulerConfig())
+	scheduler.recompute("startup")
+	scheduler.recompute("outdoor")
+	api := NewAPI(store, "secret")
+	api.insightsEngine = scheduler
+
+	response := httptest.NewRecorder()
+	api.Handler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/insights", nil))
+	if response.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d", response.Code)
+	}
+	var payload struct {
+		GeneratedAt     int64  `json:"generated_at"`
+		LatestReadingAt int64  `json:"latest_reading_at"`
+		Trigger         string `json:"trigger"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&payload); err != nil {
+		t.Fatal(err)
+	}
+	if payload.Trigger != "outdoor" || payload.LatestReadingAt != latestReadingAt ||
+		payload.GeneratedAt <= time.Unix(latestReadingAt, 0).UnixMilli() {
+		t.Fatalf("expected fresh outdoor analysis based on the old indoor reading, got %+v", payload)
 	}
 }
 

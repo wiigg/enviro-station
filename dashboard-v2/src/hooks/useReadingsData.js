@@ -25,6 +25,7 @@ export function resolveConnectionStatus({
 export function useReadingsData(backendBaseUrl) {
   const [windowId, setWindowId] = useState("live");
   const [readings, setReadings] = useState([]);
+  const [latestReading, setLatestReading] = useState(null);
   const [connectionStatus, setConnectionStatus] = useState("connecting");
   const [lastError, setLastError] = useState("");
 
@@ -52,6 +53,16 @@ export function useReadingsData(backendBaseUrl) {
     );
   }, []);
 
+  const displayReadings = useCallback((windowReadings) => {
+    setReadings(windowReadings);
+    const newest = windowReadings.at(-1);
+    if (newest) {
+      setLatestReading((previous) =>
+        !previous || newest.timestamp >= previous.timestamp ? newest : previous
+      );
+    }
+  }, []);
+
   useReadingsHistoryWindows({
     backendBaseUrl,
     historyCacheRef,
@@ -59,7 +70,7 @@ export function useReadingsData(backendBaseUrl) {
     selectedWindow,
     syncConnectionStatus,
     setLastError,
-    setReadings
+    setReadings: displayReadings
   });
 
   useReadingsStreamConnection({
@@ -71,7 +82,7 @@ export function useReadingsData(backendBaseUrl) {
     syncConnectionStatus,
     setConnectionStatus,
     setLastError,
-    setReadings
+    setReadings: displayReadings
   });
 
   return {
@@ -79,6 +90,7 @@ export function useReadingsData(backendBaseUrl) {
     setWindowId,
     selectedWindow,
     readings,
+    latestReading,
     connectionStatus,
     lastError
   };

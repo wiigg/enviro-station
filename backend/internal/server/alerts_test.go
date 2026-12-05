@@ -1241,10 +1241,10 @@ func TestFallbackParticulateAlertsUseCurrentSeverityAndSignedChanges(t *testing.
 		severity, kind        string
 		pm2Text, pm10Text     string
 	}{
-		{"opposing trends", 20, 30, 12, 60, "critical", "alert", "PM2.5 is 12.0 µg/m³ (-8.0)", "PM10 is 60.0 µg/m³ (+30.0)"},
-		{"falling but critical", 40, 75, 25, 53, "critical", "alert", "PM2.5 is 25.0 µg/m³ (-15.0)", "PM10 is 53.0 µg/m³ (-22.0)"},
-		{"unchanged at warning threshold", 8, 14, 8, 14, "warn", "alert", "PM2.5 is 8.0 µg/m³ (+0.0)", "PM10 is 14.0 µg/m³ (+0.0)"},
-		{"rising within normal range", 1, 5, 7, 23, "info", "insight", "PM2.5 is 7.0 µg/m³ (+6.0)", "PM10 is 23.0 µg/m³ (+18.0)"},
+		{"opposing trends", 20, 30, 12, 60, "critical", "alert", "PM2.5 was 12 µg/m³ (-8.0)", "PM10 was 60 µg/m³ (+30.0)"},
+		{"falling but critical", 40, 75, 25, 53, "critical", "alert", "PM2.5 was 25 µg/m³ (-15.0)", "PM10 was 53 µg/m³ (-22.0)"},
+		{"unchanged at warning threshold", 8, 14, 8, 14, "warn", "alert", "PM2.5 was 8 µg/m³ (+0.0)", "PM10 was 14 µg/m³ (+0.0)"},
+		{"rising within normal range", 1, 5, 7, 23, "info", "insight", "PM2.5 was 7 µg/m³ (+6.0)", "PM10 was 23 µg/m³ (+18.0)"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -1267,6 +1267,63 @@ func TestFallbackParticulateAlertsUseCurrentSeverityAndSignedChanges(t *testing.
 	}
 }
 
+func TestParticulateInsightUsesObservedIntervalAfterGap(t *testing.T) {
+	readings := []SensorReading{
+		{Timestamp: 1000, PM2: 2, Temperature: 21, Humidity: 45},
+		{Timestamp: 5000, PM2: 2, PMAvailable: boolPtr(false), Temperature: 21, Humidity: 45},
+		{Timestamp: 5010, PM2: 8, Temperature: 21, Humidity: 45},
+	}
+	summary := buildAlertSummary(readings)
+	alerts := fallbackAlerts(summary, 3, defaultAlertThresholds())
+	if len(alerts) != 1 || alerts[0].Topic != "air_quality" || strings.Contains(alerts[0].Message, "earlier") {
+		t.Fatalf("expected current particle values alone after a gap: %#v", alerts)
+	}
+	if summary.Particulate10mSeconds != 0 || summary.Particulate60mSeconds != 0 ||
+		summary.Delta10m.PM2 != 0 || summary.Delta60m.PM2 != 0 {
+		t.Fatalf("stale or unavailable reference produced a particulate change: %+v", summary)
+	}
+
+	readings = append(readings, SensorReading{Timestamp: 5040, PM2: 1, Temperature: 21, Humidity: 45})
+	alerts = fallbackAlerts(buildAlertSummary(readings), 3, defaultAlertThresholds())
+	if len(alerts) != 1 || alerts[0].Severity != "info" ||
+		!strings.Contains(alerts[0].Message, "30s earlier") || !strings.Contains(alerts[0].Message, "1 µg/m³ (-7.0)") {
+		t.Fatalf("expected a 30-second fall in PM2.5: %#v", alerts)
+	}
+}
+
+func TestModelWarningForInRangeParticleSpikeBecomesInsight(t *testing.T) {
+	summary := buildAlertSummary([]SensorReading{
+		{Timestamp: 1000, PM2: 1, Temperature: 21, Humidity: 45},
+		{Timestamp: 1060, PM2: 6, Temperature: 21, Humidity: 45},
+	})
+	model := Alert{Topic: "air_quality", Kind: "alert", Severity: "critical", Title: "Particle levels rose", Message: "PM2.5 rose by 5 µg/m³."}
+	alerts := normalizeAlerts([]Alert{model}, 3, summary, defaultAlertThresholds())
+	if len(alerts) != 1 || alerts[0].Severity != "info" || alerts[0].Kind != "insight" {
+		t.Fatalf("expected an informational insight for a material change within range: %#v", alerts)
+	}
+}
+
+func TestRulesSnapshotSeverityUsesUnroundedReadings(t *testing.T) {
+	summary := buildAlertSummary([]SensorReading{{
+		Timestamp: 1000, PM2: 15.01, Temperature: 29.98, Humidity: 24.99,
+	}})
+	alerts := fallbackAlerts(summary, 3, defaultAlertThresholds())
+	want := map[string]string{"air_quality": "critical", "humidity": "critical", "temperature": "warn"}
+	latestText := map[string]string{"air_quality": "15.01 µg/m³", "humidity": "24.99%", "temperature": "29.98°C"}
+	for _, alert := range alerts {
+		if !strings.Contains(alert.Message, latestText[alert.Topic]) {
+			t.Errorf("%s rounded across a severity boundary: %s", alert.Topic, alert.Message)
+		}
+		if alert.Severity != want[alert.Topic] {
+			t.Errorf("severity for %s was %s, want %s", alert.Topic, alert.Severity, want[alert.Topic])
+		}
+		delete(want, alert.Topic)
+	}
+	if len(want) > 0 {
+		t.Fatalf("missing alerts: %#v", want)
+	}
+}
+
 func TestBuildAlertSummaryUsesUnixSecondsForWindows(t *testing.T) {
 	baseTimestamp := int64(1738886400)
 	summary := buildAlertSummary([]SensorReading{
@@ -1286,7 +1343,7 @@ func TestBuildAlertSummaryUsesUnixSecondsForWindows(t *testing.T) {
 	}
 }
 
-func TestNormalizeAlertSeverityUsesDashboardThresholds(t *testing.T) {
+func TestMeasuredAlertSeverityUsesDashboardThresholds(t *testing.T) {
 	thresholds := defaultAlertThresholds()
 
 	watchHumidity := alertSummary{
@@ -1294,7 +1351,7 @@ func TestNormalizeAlertSeverityUsesDashboardThresholds(t *testing.T) {
 			Humidity: 25.4,
 		},
 	}
-	if got := normalizeAlertSeverity("humidity", "critical", watchHumidity, thresholds); got != "warn" {
+	if got := measuredAlertSeverity("humidity", watchHumidity, thresholds); got != "warn" {
 		t.Fatalf("expected humidity critical to normalize to warn, got %q", got)
 	}
 
@@ -1303,7 +1360,7 @@ func TestNormalizeAlertSeverityUsesDashboardThresholds(t *testing.T) {
 			Humidity: 24.9,
 		},
 	}
-	if got := normalizeAlertSeverity("humidity", "warn", actionHumidity, thresholds); got != "critical" {
+	if got := measuredAlertSeverity("humidity", actionHumidity, thresholds); got != "critical" {
 		t.Fatalf("expected action humidity to normalize to critical, got %q", got)
 	}
 
@@ -1312,7 +1369,7 @@ func TestNormalizeAlertSeverityUsesDashboardThresholds(t *testing.T) {
 			Temperature: 29.2,
 		},
 	}
-	if got := normalizeAlertSeverity("temperature", "critical", watchTemperature, thresholds); got != "warn" {
+	if got := measuredAlertSeverity("temperature", watchTemperature, thresholds); got != "warn" {
 		t.Fatalf("expected temperature critical to normalize to warn, got %q", got)
 	}
 
@@ -1322,7 +1379,7 @@ func TestNormalizeAlertSeverityUsesDashboardThresholds(t *testing.T) {
 			PM2: 16.0,
 		},
 	}
-	if got := normalizeAlertSeverity("air_quality", "warn", actionPM, thresholds); got != "critical" {
+	if got := measuredAlertSeverity("air_quality", actionPM, thresholds); got != "critical" {
 		t.Fatalf("expected action PM to normalize to critical, got %q", got)
 	}
 }

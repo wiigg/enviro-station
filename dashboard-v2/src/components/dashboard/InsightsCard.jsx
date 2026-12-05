@@ -1,15 +1,30 @@
 import { memo } from "react";
+import { insightFreshnessWarning } from "../../lib/dashboardDiagnostics";
 import "../../styles/details.css";
 
 const kindLabels = { alert: "Alert", tip: "Tip", insight: "Insight" };
 const severityLabels = { critical: "Action needed", warn: "Watch", info: "Info" };
+const snapshotTimeFormat = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short"
+});
+
+function SnapshotTime({ timestamp }) {
+  const time = new Date(timestamp);
+  return <time dateTime={time.toISOString()}>{snapshotTimeFormat.format(time)}</time>;
+}
 
 export default memo(function InsightsCard({
+  generatedAt,
+  latestReadingAt,
+  source,
   insights,
   insightsError,
-  isLoadingInsights,
-  lastError
+  isLoadingInsights
 }) {
+  const sourceLabel = source === "rules" ? "Station rules" : source === "openai" ? "AI analysis" : "";
+  const warning = insightFreshnessWarning(generatedAt, latestReadingAt);
+
   return (
     <aside className="stationDetails insightPanel" aria-labelledby="station-insights-title">
       <header className="stationDetailHeader">
@@ -18,6 +33,14 @@ export default memo(function InsightsCard({
         </svg>
         <h2 id="station-insights-title" className="stationDetailTitle">Insights</h2>
       </header>
+      {(generatedAt || latestReadingAt || sourceLabel) ? (
+        <div className="stationInsightContext">
+          {sourceLabel && <span>{sourceLabel}</span>}
+          {generatedAt && <span>Snapshot generated <SnapshotTime timestamp={generatedAt} /></span>}
+          {latestReadingAt && <span>Readings through <SnapshotTime timestamp={latestReadingAt} /></span>}
+        </div>
+      ) : null}
+      {warning && <p className="stationNotice stationNoticeWarning">{warning.summary}</p>}
       {insights.length ? (
         <ul className="stationInsights">
           {insights.map((insight) => (
@@ -47,10 +70,7 @@ export default memo(function InsightsCard({
       ) : isLoadingInsights ? (
         <p className="stationNotice" role="status">Loading insights…</p>
       ) : !insightsError ? (
-        <p className="stationNotice">
-          No active insights.
-          {lastError && <span className="stationDetailText">{lastError}</span>}
-        </p>
+        <p className="stationNotice">No active insights.</p>
       ) : null}
       {insightsError && (
         <p className="stationNotice stationNoticeError" role="alert">
