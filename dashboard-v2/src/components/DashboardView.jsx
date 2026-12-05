@@ -1,4 +1,6 @@
+import { useCallback, useState } from "react";
 import DashboardHeader from "./dashboard/DashboardHeader";
+import DashboardNav from "./dashboard/DashboardNav";
 import InsightsCard from "./dashboard/InsightsCard";
 import KpiGrid from "./dashboard/KpiGrid";
 import OpsFeedCard from "./dashboard/OpsFeedCard";
@@ -8,6 +10,7 @@ import WindowControls from "./dashboard/WindowControls";
 export default function DashboardView({
   axisTickFormatter,
   chartData,
+  chartReadings,
   connectionStatus,
   deviceLabel,
   diagnosticChecks,
@@ -27,8 +30,21 @@ export default function DashboardView({
   temperatureDomain,
   windowOptions
 }) {
+  const [primaryMetric, setPrimaryMetric] = useState("temperature");
+  const [particleMetric, setParticleMetric] = useState("pm2");
+  const inspectMetric = useCallback((metric) => {
+    const isParticle = metric === "pm2" || metric === "pm10";
+    if (isParticle) setParticleMetric(metric);
+    else setPrimaryMetric(metric);
+
+    const targetId = isParticle ? "particle-trend" : "trends";
+    document.getElementById(targetId)?.focus({ preventScroll: true });
+    window.location.assign(`#${targetId}`);
+  }, []);
+
   return (
     <div className="shell">
+      <DashboardNav connectionStatus={connectionStatus} />
       <main className="layout">
         <DashboardHeader
           connectionStatus={connectionStatus}
@@ -36,23 +52,39 @@ export default function DashboardView({
           kpis={kpis}
           lastError={lastError}
           lastReadingAt={lastReadingAt}
-        >
-          <WindowControls
-            onSelectWindow={onSelectWindow}
-            selectedWindowId={selectedWindow.id}
-            windowOptions={windowOptions}
-          />
-        </DashboardHeader>
-
-        <KpiGrid kpis={kpis} />
-
-        <TrendPanels
-          axisTickFormatter={axisTickFormatter}
-          chartData={chartData}
-          temperatureDomain={temperatureDomain}
         />
 
-        <section className="intelligenceSection reveal" aria-label="Insights and diagnostics">
+        <KpiGrid
+          kpis={kpis}
+          readings={chartReadings}
+          windowId={selectedWindow.id}
+          onInspectMetric={inspectMetric}
+        />
+
+        <div id="trends" tabIndex={-1}>
+          <TrendPanels
+            axisTickFormatter={axisTickFormatter}
+            chartData={chartData}
+            temperatureDomain={temperatureDomain}
+            selectedWindow={selectedWindow}
+            primaryMetric={primaryMetric}
+            onSelectPrimaryMetric={setPrimaryMetric}
+            particleMetric={particleMetric}
+            onSelectParticleMetric={setParticleMetric}
+          >
+            <WindowControls
+              onSelectWindow={onSelectWindow}
+              selectedWindowId={selectedWindow.id}
+              windowOptions={windowOptions}
+            />
+          </TrendPanels>
+        </div>
+
+        <section
+          className="intelligenceSection"
+          id="insights"
+          aria-label="Insights and diagnostics"
+        >
           <InsightsCard
             insights={insights}
             insightsError={insightsError}

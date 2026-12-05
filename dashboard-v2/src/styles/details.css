@@ -1,0 +1,271 @@
+.stationDetails {
+  --detail-padding: clamp(1rem, 2vw, 1.5rem);
+  min-width: 0;
+  align-self: start;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  color: var(--ink);
+  background: var(--surface);
+  container-type: inline-size;
+}
+
+.stationDetailHeader {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 1.15rem var(--detail-padding);
+}
+
+.stationDetailTitle {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+.stationDetailIcon,
+.stationDisclosure {
+  display: block;
+  width: 1.25rem;
+  height: 1.25rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.65;
+}
+
+.stationDetailIcon {
+  color: var(--teal);
+}
+
+.stationInsights,
+.stationSources,
+.stationChecks,
+.stationEvents {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.stationInsights {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 0.75rem;
+  padding: 0 var(--detail-padding) var(--detail-padding);
+}
+
+.stationInsight {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 1rem;
+  background: color-mix(in srgb, var(--teal) 3%, var(--surface));
+  overflow-wrap: anywhere;
+}
+
+.stationInsightMeta,
+.stationOperationsHead,
+.stationCheckHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.35rem 0.75rem;
+}
+
+.stationInsightMeta,
+.stationListTitle,
+.stationEventTime {
+  margin: 0;
+  color: var(--muted);
+  font: 500 0.75rem/1.5 var(--mono);
+  letter-spacing: 0.045em;
+  text-transform: uppercase;
+}
+
+.stationSeverity,
+.stationSummaryState,
+.stationCheckState {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  color: var(--detail-tone, var(--teal));
+}
+
+.stationSeverity::before,
+.stationSummaryState::before,
+.stationCheckState::before {
+  width: 0.375rem;
+  height: 0.375rem;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.stationTone-pending,
+.stationTone-info { --detail-tone: var(--muted); }
+.stationTone-warn { --detail-tone: #855111; }
+.stationTone-critical,
+.stationTone-error { --detail-tone: #a63730; }
+
+.stationInsightTitle {
+  margin: 0.75rem 0 0;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  line-height: 1.35;
+  letter-spacing: -0.015em;
+}
+
+.stationDetailText,
+.stationCheckAction,
+.stationNotice {
+  display: block;
+  margin: 0.4rem 0 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.stationDetailText {
+  max-width: 76ch;
+}
+
+.stationNotice {
+  margin: 0;
+  padding: 0 var(--detail-padding) var(--detail-padding);
+}
+
+.stationNoticeError {
+  color: #a63730;
+}
+
+.stationSources {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1rem;
+  margin-top: 0.75rem;
+}
+
+.stationSources a {
+  color: var(--teal);
+  font-size: 0.875rem;
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.stationDiagnostics summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.stationDiagnostics summary::-webkit-details-marker {
+  display: none;
+}
+
+.stationDiagnostics summary:hover,
+.stationDiagnostics summary:focus-visible {
+  background: color-mix(in srgb, var(--teal) 4%, var(--surface));
+  border-radius: 16px;
+}
+
+.stationDiagnostics summary:focus-visible,
+.stationSources a:focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 3px;
+}
+
+.stationSummaryState {
+  justify-self: start;
+  margin-left: auto;
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.stationDisclosure {
+  width: 1rem;
+  height: 1rem;
+  color: var(--muted);
+}
+
+.stationDiagnostics[open] .stationDisclosure {
+  transform: rotate(180deg);
+}
+
+.stationDiagnosticsBody {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 23rem), 1fr));
+  gap: 1.5rem 2rem;
+  border-top: 1px solid var(--line);
+  padding: var(--detail-padding);
+}
+
+.stationDiagnosticsBody > section {
+  min-width: 0;
+}
+
+.stationChecks,
+.stationEvents {
+  margin-top: 0.9rem;
+}
+
+.stationCheck h4,
+.stationEvent h4 {
+  margin: 0;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  font-weight: 650;
+}
+
+.stationCheckState,
+.stationOperationsHead > span {
+  font: 500 0.8125rem/1.5 var(--mono);
+}
+
+.stationOperationsHead > span {
+  color: var(--muted);
+}
+
+.stationCheck + .stationCheck,
+.stationEvent + .stationEvent {
+  border-top: 1px solid var(--line);
+  margin-top: 0.85rem;
+  padding-top: 0.85rem;
+}
+
+.stationCheckAction {
+  border-inline-start: 2px solid var(--line);
+  padding-inline-start: 0.7rem;
+  color: var(--ink);
+}
+
+.stationEventTime {
+  margin-bottom: 0.3rem;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.stationDiagnosticsBody .stationNotice {
+  padding: 0.9rem 0 0;
+}
+
+@container (max-width: 26rem) {
+  .stationDiagnostics summary {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    row-gap: 0.35rem;
+  }
+  .stationSummaryState {
+    grid-column: 2;
+    grid-row: 2;
+    margin: 0;
+  }
+  .stationDisclosure {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+}

@@ -1,34 +1,8 @@
 import { memo } from "react";
+import "../../styles/details.css";
 
-function insightSeverityClassName(severity) {
-  if (severity === "critical") {
-    return "insightSeverityCritical";
-  }
-  if (severity === "warn") {
-    return "insightSeverityWarn";
-  }
-  return "insightSeverityInfo";
-}
-
-function insightSeverityLabel(severity) {
-  if (severity === "critical") {
-    return "Action";
-  }
-  if (severity === "warn") {
-    return "Watch";
-  }
-  return "Info";
-}
-
-function insightKindLabel(kind) {
-  if (kind === "alert") {
-    return "Alert";
-  }
-  if (kind === "tip") {
-    return "Tip";
-  }
-  return "Insight";
-}
+const kindLabels = { alert: "Alert", tip: "Tip", insight: "Insight" };
+const severityLabels = { critical: "Action needed", warn: "Watch", info: "Info" };
 
 export default memo(function InsightsCard({
   insights,
@@ -37,51 +11,50 @@ export default memo(function InsightsCard({
   lastError
 }) {
   return (
-    <aside className="card panel insightsPanel">
-      <div className="panelHead">
-        <h2>Insights</h2>
-      </div>
-      {isLoadingInsights && insights.length === 0 ? (
-        <p className="emptyState" role="status">
-          Analyzing latest readings...
-        </p>
-      ) : insights.length ? (
-        <ul className="insightList">
+    <aside className="stationDetails insightPanel" aria-labelledby="station-insights-title">
+      <header className="stationDetailHeader">
+        <svg className="stationDetailIcon" viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M9 18h6m-5 3h4M9 15.5c0-2.5-3-3.2-3-7a6 6 0 0 1 12 0c0 3.8-3 4.5-3 7Z" />
+        </svg>
+        <h2 id="station-insights-title" className="stationDetailTitle">Insights</h2>
+      </header>
+      {insights.length ? (
+        <ul className="stationInsights">
           {insights.map((insight) => (
-            <li key={insight.id} className="insightItem">
-              <div className="insightMeta">
-                <p className="insightKind">{insightKindLabel(insight.kind)}</p>
-                <p className={`insightSeverity ${insightSeverityClassName(insight.severity)}`}>
-                  {insightSeverityLabel(insight.severity)}
-                </p>
+            <li key={insight.id} className="stationInsight">
+              <div className="stationInsightMeta">
+                <span>{kindLabels[insight.kind] ?? "Insight"}</span>
+                <span className={`stationSeverity stationTone-${insight.severity}`}>
+                  {severityLabels[insight.severity] ?? "Info"}
+                </span>
               </div>
-              <div>
-                <p className="insightTitle">{insight.title}</p>
-                <p className="insightMessage">{insight.message}</p>
-                {insight.sources?.length ? (
-                  <p className="insightSources">
-                    Sources: {insight.sources.map((source, index) => (
-                      <span key={source.url}>
-                        {index > 0 ? " · " : ""}
-                        <a href={source.url} target="_blank" rel="noreferrer">
-                          {source.title}
-                        </a>
-                      </span>
-                    ))}
-                  </p>
-                ) : null}
-              </div>
+              <h3 className="stationInsightTitle">{insight.title}</h3>
+              <p className="stationDetailText">{insight.message}</p>
+              {insight.sources?.length ? (
+                <ul className="stationSources" aria-label="Sources">
+                  {insight.sources.map((source) => (
+                    <li key={source.url}>
+                      <a href={source.url} target="_blank" rel="noreferrer">
+                        {source.title}
+                      </a>
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
             </li>
           ))}
         </ul>
-      ) : insightsError ? (
-        <p className="emptyState alertError" role="alert">
-          {insightsError}
+      ) : isLoadingInsights ? (
+        <p className="stationNotice" role="status">Loading insights…</p>
+      ) : !insightsError ? (
+        <p className="stationNotice">
+          No active insights.
+          {lastError && <span className="stationDetailText">{lastError}</span>}
         </p>
-      ) : (
-        <p className="emptyState">
-          No active insights for the selected window.
-          {lastError ? ` Data warning: ${lastError}` : ""}
+      ) : null}
+      {insightsError && (
+        <p className="stationNotice stationNoticeError" role="alert">
+          {insightsError}{insights.length > 0 && " Showing the last available insights."}
         </p>
       )}
     </aside>

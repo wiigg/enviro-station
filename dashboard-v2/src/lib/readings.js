@@ -95,35 +95,37 @@ export function buildKpis(readings, windowId = "live") {
   return [
     {
       label: "PM2.5",
-      value: latest.pmAvailable ? latest.pm2.toFixed(1) : "--",
       unit: "µg/m³",
       trend: latest.pmAvailable
         ? metricTrend(readings, samples, latest, "pm2", "µg/m³", 1, windowId)
         : "Sensor unavailable",
-      state: latest.pmAvailable ? severityForPM25(latest.pm2) : "muted"
+      unavailable: !latest.pmAvailable,
+      ...measuredCondition(latest.pmAvailable ? latest.pm2 : null, 1, (value) =>
+        particulateCondition(value, "PM2.5", 8, 15)
+      )
     },
     {
       label: "PM10",
-      value: latest.pmAvailable ? latest.pm10.toFixed(1) : "--",
       unit: "µg/m³",
       trend: latest.pmAvailable
         ? metricTrend(readings, samples, latest, "pm10", "µg/m³", 1, windowId)
         : "Sensor unavailable",
-      state: latest.pmAvailable ? severityForPM10(latest.pm10) : "muted"
+      unavailable: !latest.pmAvailable,
+      ...measuredCondition(latest.pmAvailable ? latest.pm10 : null, 1, (value) =>
+        particulateCondition(value, "PM10", 30, 45)
+      )
     },
     {
       label: "Temp",
-      value: latest.temperature.toFixed(1),
       unit: "°C",
       trend: metricTrend(readings, samples, latest, "temperature", "°C", 1, windowId),
-      state: severityForTemperature(latest.temperature)
+      ...measuredCondition(latest.temperature, 1, temperatureCondition)
     },
     {
       label: "Humidity",
-      value: latest.humidity.toFixed(0),
       unit: "%",
-      trend: metricTrend(readings, samples, latest, "humidity", "%", 0, windowId),
-      state: severityForHumidity(latest.humidity)
+      trend: metricTrend(readings, samples, latest, "humidity", "points", 0, windowId),
+      ...measuredCondition(latest.humidity, 0, humidityCondition)
     }
   ];
 }
@@ -139,7 +141,7 @@ function metricTrend(readings, samples, latest, field, unit, decimals, windowId)
   if (windowId === "live") {
     const recentBaseline = average(finiteFieldValues(samples, field));
     if (Number.isFinite(recentBaseline)) {
-      return describeDelta(latest[field] - recentBaseline, unit, decimals, "recently");
+      return describeDelta(latest[field] - recentBaseline, unit, decimals, "recent average");
     }
   }
 
@@ -252,61 +254,52 @@ function metricTrend(readings, samples, latest, field, unit, decimals, windowId)
     return "Waiting for baseline";
   }
 
-  return describeDelta(latest[field] - baseline, unit, decimals, "recently");
+  return describeDelta(latest[field] - baseline, unit, decimals, "recent average");
 }
 
 function describeDelta(delta, unit, decimals, referenceLabel) {
   const threshold = decimals === 0 ? 1 : 0.1;
   if (Math.abs(delta) < threshold) {
-    return `About the same as ${referenceLabel}`;
+    return `Steady vs ${referenceLabel}`;
   }
 
   const magnitude = Math.abs(delta).toFixed(decimals);
-  if (delta > 0) {
-    return `${magnitude} ${unit} above ${referenceLabel}`;
-  }
-
-  return `${magnitude} ${unit} below ${referenceLabel}`;
+  const sign = delta > 0 ? "+" : "−";
+  const displayUnit = unit === "points" && magnitude === "1" ? "point" : unit;
+  return `${sign}${magnitude} ${displayUnit} vs ${referenceLabel}`;
 }
 
-function severityForPM25(value) {
-  if (value > 15) {
-    return "alert";
+function measuredCondition(value, decimals, classify) {
+  if (value == null) return { value: "--", state: "muted" };
+  const condition = classify(value);
+  // Rounding 39.8% up to 40% would put a low-humidity reading in the normal range.
+  for (let precision = decimals; precision <= 2; precision += 1) {
+    const formatted = value.toFixed(precision);
+    const rounded = Number(formatted);
+    if (rounded === value || classify(rounded).state === condition.state) {
+      return { ...condition, value: formatted };
+    }
   }
-  if (value >= 8) {
-    return "warn";
-  }
-  return "ok";
+  const boundary = Number(value.toFixed(2));
+  return { ...condition, value: `${value < boundary ? "<" : ">"}${boundary}` };
 }
 
-function severityForPM10(value) {
-  if (value > 45) {
-    return "alert";
-  }
-  if (value >= 30) {
-    return "warn";
-  }
-  return "ok";
+function particulateCondition(value, label, warnAt, alertAbove) {
+  if (value > alertAbove) return { state: "alert", condition: `High ${label}` };
+  if (value >= warnAt) return { state: "warn", condition: `Elevated ${label}` };
+  return { state: "ok" };
 }
 
-function severityForTemperature(value) {
-  if (value <= 15 || value >= 30) {
-    return "alert";
-  }
-  if (value <= 18 || value >= 26) {
-    return "warn";
-  }
-  return "ok";
+function temperatureCondition(value) {
+  if (value <= 18) return { state: value <= 15 ? "alert" : "warn", condition: "Low temperature" };
+  if (value >= 26) return { state: value >= 30 ? "alert" : "warn", condition: "High temperature" };
+  return { state: "ok" };
 }
 
-function severityForHumidity(value) {
-  if (value < 25 || value >= 70) {
-    return "alert";
-  }
-  if (value < 40 || value >= 60) {
-    return "warn";
-  }
-  return "ok";
+function humidityCondition(value) {
+  if (value < 40) return { state: value < 25 ? "alert" : "warn", condition: "Low humidity" };
+  if (value >= 60) return { state: value >= 70 ? "alert" : "warn", condition: "High humidity" };
+  return { state: "ok" };
 }
 
 function normalizeTimestamp(timestamp) {

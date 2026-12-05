@@ -4,7 +4,7 @@ Enviro Station is an air quality monitoring platform with three services:
 
 - `device`: Raspberry Pi runtime that reads sensors and ingests readings
 - `backend`: Go API for ingest, storage, streaming, and insights
-- `dashboard-v2`: React dashboard for live and historical visibility
+- `dashboard-v2`: React dashboard with sensor readings, interactive SVG trends, insights, and station diagnostics
 
 ## Architecture
 

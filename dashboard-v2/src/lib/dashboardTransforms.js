@@ -1,14 +1,16 @@
 import { DASHBOARD_DEVICE_ID, LIVE_SOURCE_WINDOW_IDS } from "./dashboardConfig";
 
-const DEFAULT_DOWNSAMPLE_FIELDS = ["pm2", "temperature"];
-const PARTICULATE_MAX_FIELDS = [
+const DEFAULT_DOWNSAMPLE_FIELDS = ["pm2", "pm10", "temperature", "humidity"];
+const PARTICULATE_MAX_FIELDS = new Map([
   ["pm1", "pm1Max"],
   ["pm2", "pm2Max"],
   ["pm10", "pm10Max"]
-];
+]);
 const CHART_AVERAGE_FIELDS = [
   { field: "pm2", outputKey: "pm2Average" },
-  { field: "temperature", outputKey: "temperatureAverage" }
+  { field: "pm10", outputKey: "pm10Average" },
+  { field: "temperature", outputKey: "temperatureAverage" },
+  { field: "humidity", outputKey: "humidityAverage" }
 ];
 
 function formatOpsEventTime(timestamp) {
@@ -133,8 +135,12 @@ export function buildTrendChartData(readings, chartReadings, averageWindowMs) {
     timestamp: reading.timestamp,
     pm2: reading.pm2Max ?? reading.pm2,
     pm2Average: rollingAverages[index]?.pm2Average ?? null,
+    pm10: reading.pm10Max ?? reading.pm10 ?? null,
+    pm10Average: rollingAverages[index]?.pm10Average ?? null,
     temperature: reading.temperature,
-    temperatureAverage: rollingAverages[index]?.temperatureAverage ?? null
+    temperatureAverage: rollingAverages[index]?.temperatureAverage ?? null,
+    humidity: reading.humidity ?? null,
+    humidityAverage: rollingAverages[index]?.humidityAverage ?? null
   }));
 }
 
@@ -298,10 +304,8 @@ function metricScales(readings, fields) {
 }
 
 function readingValue(reading, field) {
-  if (field === "pm2" && Number.isFinite(reading.pm2Max)) {
-    return reading.pm2Max;
-  }
-  const value = reading[field];
+  const peakField = PARTICULATE_MAX_FIELDS.get(field);
+  const value = peakField ? reading[peakField] ?? reading[field] : reading[field];
   return Number.isFinite(value) ? value : 0;
 }
 
@@ -366,7 +370,31 @@ export function buildHistoryUrl(backendBaseUrl, windowOption, nowMs = Date.now()
 }
 
 export function appendReadingForWindow(readings, reading, windowOption) {
-  return mergeReadingsForWindow([readings, [reading]], windowOption);
+  const latest = readings.at(-1);
+  if (latest && reading.timestamp <= latest.timestamp) {
+    // Replayed or out-of-order samples may replace an earlier device reading.
+    return mergeReadingsForWindow([readings, [reading]], windowOption);
+  }
+
+  const cutoff = reading.timestamp - (windowOption.retainedRangeMs ?? windowOption.rangeMs);
+  let start = 0;
+  while (start < readings.length && readings[start].timestamp < cutoff) {
+    start += 1;
+  }
+
+  const next = readings.slice(start);
+  if (LIVE_SOURCE_WINDOW_IDS.has(windowOption.id)) {
+    next.push(reading);
+  } else {
+    const bucketMs = bucketSizeForWindow(windowOption);
+    const previous = next.at(-1);
+    if (previous && Math.floor(previous.timestamp / bucketMs) === Math.floor(reading.timestamp / bucketMs)) {
+      next[next.length - 1] = mergeBucketReading(previous, reading);
+    } else {
+      next.push(mergeBucketReading(null, reading));
+    }
+  }
+  return downsampleReadings(next, windowOption.queryMaxPoints);
 }
 
 export function mergeReadingsForWindow(readingSets, windowOption) {
@@ -378,7 +406,9 @@ export function mergeReadingsForWindow(readingSets, windowOption) {
       // A raw overlay can share the final timestamp of an entire history bucket.
       merged.set(
         key,
-        Number.isFinite(previous?.pm2Max) ? mergeBucketReading(previous, reading) : reading
+        Number.isFinite(previous?.pm2Max) || Number.isFinite(previous?.pm10Max)
+          ? mergeBucketReading(previous, reading)
+          : reading
       );
     }
   }

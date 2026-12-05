@@ -1,120 +1,64 @@
 :root {
   color-scheme: light;
-  --bg: #f2f6f5;
-  --surface: #ffffff;
-  --surface-soft: #f7faf9;
-  --surface-tint: #eaf4f1;
-  --border: #dbe5e2;
-  --border-strong: #c4d1cd;
-  --text: #15211f;
-  --muted: #65736f;
-  --muted-strong: #41514d;
-  --accent-hot: #c7542d;
-  --accent-cool: #087d70;
-  --accent-blue: #315fc4;
-  --ok: #157052;
-  --warn: #92540f;
-  --alert: #ae3737;
-  --shadow: 0 1px 2px rgba(17, 38, 33, 0.04), 0 14px 38px rgba(17, 38, 33, 0.06);
-  --shadow-raised: 0 18px 50px rgba(10, 30, 25, 0.14);
-  --radius-sm: 10px;
-  --radius: 16px;
-  --radius-lg: 22px;
-}
-
-* {
-  box-sizing: border-box;
-}
-
-html,
-body,
-#root {
-  min-height: 100%;
-  margin: 0;
-}
-
-body {
-  color: var(--text);
-  font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  background:
-    radial-gradient(circle at 12% 0%, rgba(8, 125, 112, 0.08), transparent 28rem),
-    linear-gradient(180deg, #f8faf9 0, var(--bg) 34rem);
-  text-rendering: optimizeLegibility;
+  --bg: #f6f8f6;
+  --ink: #172d26;
+  --muted: #55695f;
+  --line: #dbe3dd;
+  --teal: #19624e;
+  --surface: #fff;
+  --surface-soft: #f3f7f3;
+  --border: var(--line);
+  --mono: "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  --gutter: clamp(1rem, 5vw, 4.75rem);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+  font-synthesis: none;
   -webkit-font-smoothing: antialiased;
 }
-
-button,
-input,
-textarea,
-select {
-  font: inherit;
-}
-
-button {
-  -webkit-tap-highlight-color: transparent;
-}
-
-.visuallyHidden {
+* { box-sizing: border-box; }
+body, #root { min-height: 100vh; margin: 0; }
+button, input { font: inherit; }
+button, summary, a { -webkit-tap-highlight-color: transparent; }
+:focus-visible { outline: 3px solid #297c64; outline-offset: 4px; }
+.visuallyHidden, .skipLink:not(:focus) {
   position: absolute;
   width: 1px;
   height: 1px;
   overflow: hidden;
-  clip: rect(0 0 0 0);
   clip-path: inset(50%);
   white-space: nowrap;
 }
-
-.shell {
-  min-height: 100vh;
-  padding: clamp(16px, 2.6vw, 36px) clamp(12px, 2.4vw, 32px) 48px;
-  overflow-x: clip;
+.skipLink:focus {
+  position: absolute;
+  inset: 0 auto auto 0;
+  padding: 1rem;
+  background: white;
+  z-index: 2;
 }
-
+.layout, .mastheadInner {
+  width: min(calc(100% - var(--gutter) * 2), 84rem);
+  margin-inline: auto;
+}
 .layout {
   display: grid;
-  width: min(100%, 1440px);
-  margin: 0 auto;
-  gap: 18px;
+  gap: clamp(1.75rem, 2.6vw, 2.5rem);
+  padding-block: clamp(1.15rem, 2.3vw, 2rem) 3.5rem;
 }
-
-.reveal {
-  animation: rise 340ms cubic-bezier(0.2, 0.7, 0.2, 1) both;
-}
-
-.card {
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-}
-
+.layout > * { min-width: 0; }
+#overview, #trends, #particle-trend, #insights { scroll-margin-top: 6rem; }
 .sectionHeading {
   display: flex;
   align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
 }
-
 .sectionHeading h2 {
   margin: 0;
-  font-size: clamp(1.3rem, 2vw, 1.65rem);
-  line-height: 1.15;
-  letter-spacing: -0.025em;
+  font-size: clamp(1.4rem, 2vw, 1.7rem);
+  line-height: 1.2;
+  font-weight: 630;
+  letter-spacing: -0.045em;
 }
-
-@keyframes rise {
-  from {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .reveal {
-    animation: none;
-  }
-}
+.intelligenceSection { display: grid; gap: 1rem; }

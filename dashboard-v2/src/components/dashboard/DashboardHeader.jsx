@@ -1,138 +1,84 @@
 import { memo } from "react";
+import forestSmall from "../../assets/station-forest-small.webp";
+import forest from "../../assets/station-forest.webp";
 
-function dashboardSummary(kpis, connectionStatus) {
-  if (connectionStatus === "offline") {
-    return { label: "Stale readings", tone: "alert" };
-  }
-  if (connectionStatus === "degraded") {
-    return { label: "Reconnecting", tone: "warn" };
-  }
-  if (kpis.some((item) => item.state === "alert")) {
-    return { label: "Action needed", tone: "alert" };
-  }
-  if (kpis.some((item) => item.state === "warn")) {
-    return { label: "Worth watching", tone: "warn" };
+const lastReadingFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  day: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit"
+});
+
+function stationSummary(kpis, connectionStatus) {
+  if (connectionStatus === "offline") return { label: "Stale readings", tone: "alert" };
+  if (connectionStatus === "degraded") return { label: "Reconnecting", tone: "warn" };
+  const attention = kpis.find((item) => item.state === "alert")
+    ?? kpis.find((item) => item.state === "warn");
+  if (attention) {
+    const separator = attention.unit === "µg/m³" ? " " : "";
+    return {
+      label: attention.condition ?? attention.label,
+      measurement: `${attention.value}${separator}${attention.unit}`,
+      tone: attention.state
+    };
   }
   if (connectionStatus === "waiting" || kpis.every((item) => item.state === "muted")) {
     return { label: "Waiting for readings", tone: "muted" };
   }
+  if (kpis.some((item) => item.state === "muted"))
+    return { label: "Partial readings", tone: "warn" };
   return { label: "Environment stable", tone: "ok" };
 }
 
-function statusLabel(status) {
-  if (status === "live") {
-    return "Connected";
-  }
-  if (status === "waiting") {
-    return "Waiting for data";
-  }
-  if (status === "degraded") {
-    return "Reconnecting";
-  }
-  if (status === "offline") {
-    return "Data stale";
-  }
-  return "Connecting";
-}
-
-function statusClassName(status) {
-  if (status === "live") {
-    return "statusLive";
-  }
-  if (status === "waiting") {
-    return "statusWaiting";
-  }
-  if (status === "degraded") {
-    return "statusDegraded";
-  }
-  if (status === "offline") {
-    return "statusOffline";
-  }
-  return "statusConnecting";
-}
-
-function formatLastReading(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return "Unknown";
-  }
-  return date.toLocaleString([], {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit"
-  });
-}
-
-const StatusChip = memo(function StatusChip({ connectionStatus }) {
-  return (
-    <span
-      className={`chip chipStatus ${statusClassName(connectionStatus)}`}
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-    >
-      {statusLabel(connectionStatus)}
-    </span>
-  );
-});
-
 export default memo(function DashboardHeader({
-  children,
   connectionStatus,
   deviceLabel,
   kpis,
   lastError,
   lastReadingAt
 }) {
-  const summary = dashboardSummary(kpis, connectionStatus);
-
+  const summary = stationSummary(kpis, connectionStatus);
+  const timestamp = lastReadingAt == null ? null : new Date(lastReadingAt);
+  const hasTimestamp = timestamp && Number.isFinite(timestamp.getTime());
   return (
-    <header className={`dashboardHero overview-${summary.tone} reveal`}>
-      <div className="heroTopbar">
-        <div className="brandLockup">
-          <img
-            className="brandMark"
-            src="/enviro-station-logo.svg"
-            alt=""
-            aria-hidden="true"
-          />
-          <div className="titleBlock">
-            <p className="eyebrow">Enviro Station · {deviceLabel}</p>
-            <h1>Air quality dashboard</h1>
-          </div>
-        </div>
-        <StatusChip connectionStatus={connectionStatus} />
-      </div>
-
-      <div className="heroBody">
-        <div className="overviewSummary" aria-live="polite" aria-atomic="true">
-          <p className="overviewLabel">Station status</p>
-          <div className="overviewTitle">
-            <span className="overviewSignal" aria-hidden="true" />
-            <p className="overviewValue">{summary.label}</p>
-          </div>
-          {lastError ? (
-            <p className="overviewWarning" role="alert">
-              {lastError}
-            </p>
-          ) : null}
-        </div>
-
-        <div className="heroTools">
-          <div className="readingMeta">
-            <span>Last reading</span>
-            {lastReadingAt ? (
-              <time dateTime={new Date(lastReadingAt).toISOString()}>
-                {formatLastReading(lastReadingAt)}
-              </time>
+    <header className="stationHero" id="overview" tabIndex={-1}>
+      <picture className="heroLandscape">
+        <source media="(max-width: 640px)" srcSet={forestSmall} />
+        <img src={forest} alt="" width="1440" height="480" fetchPriority="high" />
+      </picture>
+      <div className="heroContent">
+        <p className="stationIdentifier">
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <circle cx="12" cy="11" r="1.5" />
+            <path d="M8.6 7.7a4.7 4.7 0 0 0 0 6.6m6.8-6.6a4.7 4.7 0 0 1 0 6.6M5.6 4.7a8.8 8.8 0 0 0 0 12.6m12.8-12.6a8.8 8.8 0 0 1 0 12.6M12 14v6" />
+          </svg>
+          {deviceLabel}
+        </p>
+        <h1>Indoor conditions</h1>
+        <div className="heroMetrics">
+          <span className={`condition condition-${summary.tone}`}>
+            <span aria-live="polite">{summary.label}</span>
+            {summary.measurement && <span>{` · ${summary.measurement}`}</span>}
+          </span>
+          <span className="readingMeta">
+            {hasTimestamp ? (
+              <>
+                Last reading{" "}
+                <time dateTime={timestamp.toISOString()}>
+                  {lastReadingFormat.format(timestamp)}
+                </time>
+              </>
             ) : (
-              <strong>No readings yet</strong>
+              "No readings yet"
             )}
-          </div>
-          {children}
+          </span>
         </div>
+        {lastError && (
+          <p className="overviewWarning" role="alert">
+            {lastError}
+          </p>
+        )}
       </div>
     </header>
   );

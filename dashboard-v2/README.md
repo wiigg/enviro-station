@@ -1,6 +1,10 @@
 # Dashboard v2
 
-Modern React dashboard for Enviro Station.
+The overview names the condition that most needs attention and shows its measured value. Alerts take priority over warnings. The sensor cards show the latest particle, temperature, and humidity readings.
+
+Select any sensor card to open its trend. The two charts have independent selectors for temperature or humidity and for PM2.5 or PM10. Both use the selected time range. The particle chart shows individual readings in Live and the highest value for the selected particle size in each historical time bucket. Its dashed line averages the underlying readings, and the legend gives the averaging interval.
+
+Choose a range under Reading trends to update the charts and sensor comparisons. Hover or touch a chart to inspect a sample, or focus the chart and use the arrow keys. Open Diagnostics to inspect system checks and recent operations.
 
 ## Environment
 
@@ -35,7 +39,8 @@ If `VITE_BACKEND_URL` is unset:
 ## Data loading behaviour
 
 - History charts use capped time-range API queries (`from`/`to`/`max_points`) backed by server-side device-scoped buckets.
-- Client-side chart downsampling uses multi-metric LTTB-style selection so particulate and temperature spikes are less likely to disappear.
+- React renders the charts directly as SVG. Axes use elapsed time, and particle sensor outages appear as gaps.
+- Client-side chart downsampling uses multi-metric LTTB-style selection so particulate, temperature, and humidity spikes are less likely to disappear.
 - Opening `Live` reads the backend’s in-memory buffer and connects to SSE. Historical windows load from Postgres on first selection.
 - SSE updates the charts between durable writes. The selected historical window checks Postgres every 30 minutes to match the default device batch interval. Background tabs pause those checks and fetch overdue history when visible again.
 - Insights are cached in `sessionStorage` and revalidated in the background.

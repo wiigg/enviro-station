@@ -1,133 +1,36 @@
-@media (max-width: 1080px) {
-  .kpiGrid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
+@media (max-width: 70rem) {
+  .kpiGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sparkline { width: 5.2rem; }
 }
-
-@media (max-width: 980px) {
-  .trendGrid {
-    grid-template-columns: 1fr;
-  }
-
-  .chart {
-    height: clamp(260px, 42vw, 340px);
-  }
+@media (max-width: 43rem) {
+  .mastheadInner { flex-wrap: wrap; gap: 0; padding-top: 0.75rem; }
+  .sectionNav { order: 3; width: 100%; gap: 1.6rem; margin-top: 0.3rem; }
+  .sectionNav a { min-height: 2.65rem; }
+  .brand img { width: 1.9rem; height: 1.9rem; }
+  #overview, #trends, #particle-trend, #insights { scroll-margin-top: 6.75rem; }
+  .stationHero { min-height: 12.75rem; }
+  .stationHero::before { background: linear-gradient(90deg, #0f3027ed, #16392cd1 43%, #14342755); }
+  .heroContent { padding: 1.4rem; }
+  .heroMetrics { flex-direction: column; align-items: start; gap: 0.45rem; margin-top: 1rem; }
+  .readingMeta { border: 0; padding: 0; }
+  .kpiGrid { gap: 0.65rem; }
+  .kpi { padding: 0.9rem; }
+  .kpiHead { gap: 0.4rem; }
+  .kpiState { font-size: 0.75rem; }
+  .kpiBody { margin-top: 0.8rem; }
+  .sparkline { width: 3rem; }
 }
-
-@media (max-width: 720px) {
-  .shell {
-    padding: 12px 10px 30px;
-  }
-
-  .layout {
-    gap: 14px;
-  }
-
-  .dashboardHero {
-    padding: 17px;
-    border-radius: 18px;
-  }
-
-  .dashboardHero::after {
-    right: -135px;
-    bottom: -155px;
-  }
-
-  .heroTopbar {
-    flex-wrap: wrap;
-    gap: 14px;
-  }
-
-  .brandLockup {
-    width: 100%;
-    gap: 11px;
-  }
-
-  .brandMark {
-    width: 46px;
-    height: 46px;
-    border-radius: 12px;
-  }
-
-  .dashboardHero h1 {
-    font-size: clamp(1.45rem, 7vw, 1.85rem);
-  }
-
-  .eyebrow {
-    margin-bottom: 4px;
-    font-size: 0.66rem;
-  }
-
-  .heroBody {
-    grid-template-columns: 1fr;
-    gap: 20px;
-    margin-top: 18px;
-    padding-top: 18px;
-  }
-
-  .heroTools,
-  .controls {
-    width: 100%;
-    min-width: 0;
-    justify-items: stretch;
-  }
-
-  .readingMeta {
-    justify-content: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .controlGroup {
-    display: flex;
-    width: 100%;
-  }
-
-  .segmentButton {
-    min-width: 0;
-    flex: 1 1 0;
-    padding-inline: 8px;
-  }
-
-  .kpiGrid {
-    gap: 10px;
-  }
-
-  .kpi {
-    min-height: 132px;
-    padding: 14px;
-  }
-
-  .kpiValue {
-    margin-top: 16px;
-    font-size: clamp(1.65rem, 9vw, 2.15rem);
-  }
-
-  .panel,
-  .insightsPanel {
-    padding: 14px;
-  }
-
-  .chart {
-    height: 248px;
-  }
-
-  .feed li {
-    grid-template-columns: 1fr;
-  }
-
-  .diagnosticsPanel details {
-    padding-inline: 14px;
-  }
+@media (max-width: 34rem) {
+  .kpiHead { display: grid; grid-template-columns: 1fr auto; }
+  .kpiHead h3 { grid-column: 1 / -1; grid-row: 2; margin-top: 0.2rem; }
+  .kpiState { grid-column: 2; grid-row: 1; }
+  .kpiBody { column-gap: 0.2rem; row-gap: 0; }
+  .kpiValue { font-size: 1.85rem; }
+  .kpiValue span { font-size: 0.75rem; }
+  .sparkline { width: 2rem; }
+  .trendSectionHeader { align-items: flex-start; }
 }
-
-@media (max-width: 360px) {
-  .kpiGrid {
-    grid-template-columns: 1fr;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .segmentButton {
-    transition: none;
-  }
+@media (max-width: 24rem) {
+  .sparkline { display: none; }
+  .controlGroup button { min-height: 2.5rem; }
 }

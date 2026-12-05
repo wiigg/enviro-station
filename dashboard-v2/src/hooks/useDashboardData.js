@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from "react";
+import { useMemo } from "react";
 import { buildKpis } from "../lib/readings";
 import { resolveBackendBaseUrl } from "../lib/dashboardApi";
 import { DASHBOARD_DEVICE_LABEL, WINDOW_OPTIONS } from "../lib/dashboardConfig";
@@ -154,25 +154,20 @@ export function useDashboardData() {
     [visibleReadings]
   );
 
-  const axisTickFormatter = useCallback(
-    (timestamp) => {
+  const axisTickFormatter = useMemo(() => {
+    const format = new Intl.DateTimeFormat(undefined, windowId === "7d"
+      ? { month: "short", day: "numeric" }
+      : { hour: "2-digit", minute: "2-digit" });
+    return (timestamp) => {
       const date = new Date(timestamp);
-      if (Number.isNaN(date.getTime())) {
-        return "";
-      }
-
-      if (windowId === "7d") {
-        return date.toLocaleDateString([], { month: "short", day: "numeric" });
-      }
-
-      return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    },
-    [windowId]
-  );
+      return Number.isNaN(date.getTime()) ? "" : format.format(date);
+    };
+  }, [windowId]);
 
   return {
     axisTickFormatter,
     chartData,
+    chartReadings,
     connectionStatus,
     diagnosticChecks: diagnostics.checks,
     diagnosticsSummary: diagnostics.summary,

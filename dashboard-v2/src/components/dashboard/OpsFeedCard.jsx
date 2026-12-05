@@ -1,4 +1,5 @@
 import { memo } from "react";
+import "../../styles/details.css";
 
 const diagnosticStateLabel = {
   error: "Action needed",
@@ -16,67 +17,62 @@ export default memo(function OpsFeedCard({
   isLoadingFeed
 }) {
   return (
-    <aside className="card feed diagnosticsPanel" aria-label="Operations diagnostics">
-      <details>
-        <summary className="diagnosticsSummary">
-          <span className="diagnosticsTitle">Diagnostics</span>
-          <span className={`diagnosticsSummaryState diagnosticState-${diagnosticsTone}`}>
+    <aside className="stationDetails" aria-label="Operations diagnostics">
+      <details className="stationDiagnostics">
+        <summary className="stationDetailHeader">
+          <svg className="stationDetailIcon" viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="2.5" y="4.5" width="19" height="15" rx="3" />
+            <path d="M5.5 12h3l2-4.5 3 8 2-3.5h3" />
+          </svg>
+          <span className="stationDetailTitle">Diagnostics</span>
+          <span className={`stationSummaryState stationTone-${diagnosticsTone}`}>
             {diagnosticsSummary}
           </span>
+          <svg className="stationDisclosure" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
         </summary>
-        <div className="diagnosticsContent">
-          <ul className="diagnosticChecks" aria-label="System checks">
-            {diagnosticChecks.map((check) => (
-              <li className="diagnosticCheck" key={check.id}>
-                <span
-                  className={`diagnosticSignal diagnosticState-${check.state}`}
-                  aria-hidden="true"
-                />
-                <div className="diagnosticCopy">
-                  <div className="diagnosticLabelRow">
-                    <p className="event">{check.label}</p>
-                    <span className={`diagnosticStateLabel diagnosticState-${check.state}`}>
+        <div className="stationDiagnosticsBody">
+          <section aria-labelledby="station-checks-title">
+            <h3 className="stationListTitle" id="station-checks-title">System checks</h3>
+            <ul className="stationChecks">
+              {diagnosticChecks.map((check) => (
+                <li className="stationCheck" key={check.id}>
+                  <div className="stationCheckHead">
+                    <h4>{check.label}</h4>
+                    <span className={`stationCheckState stationTone-${check.state}`}>
                       {diagnosticStateLabel[check.state]}
                     </span>
                   </div>
-                  <p className="detail">{check.summary}</p>
-                  {check.action ? (
-                    <p className="diagnosticAction">
-                      <strong>Next:</strong> {check.action}
-                    </p>
-                  ) : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-
-          <div className="diagnosticEventsHeader">
-            <p>Recent operations</p>
-            {feedItems.length ? <span>{feedItems.length} shown</span> : null}
-          </div>
-          {isLoadingFeed ? (
-            <p className="emptyState" role="status">
-              Loading operations log...
-            </p>
-          ) : feedError ? (
-            <p className="emptyState alertError" role="alert">
-              {feedError}
-            </p>
-          ) : feedItems.length ? (
-            <ul>
-              {feedItems.map((incident) => (
-                <li key={incident.id}>
-                  <p className="time">{incident.time}</p>
-                  <div>
-                    <p className="event">{incident.title}</p>
-                    <p className="detail">{incident.detail}</p>
-                  </div>
+                  <p className="stationDetailText">{check.summary}</p>
+                  {check.action && <p className="stationCheckAction">{check.action}</p>}
                 </li>
               ))}
             </ul>
-          ) : (
-            <p className="emptyState">No recent restarts or connection changes.</p>
-          )}
+          </section>
+          <section aria-labelledby="station-operations-title">
+            <div className="stationOperationsHead">
+              <h3 className="stationListTitle" id="station-operations-title">Recent operations</h3>
+              {feedItems.length > 0 && <span>{feedItems.length} shown</span>}
+            </div>
+            {isLoadingFeed ? (
+              <p className="stationNotice" role="status">Loading operations log…</p>
+            ) : feedError ? (
+              <p className="stationNotice stationNoticeError" role="alert">{feedError}</p>
+            ) : feedItems.length ? (
+              <ol className="stationEvents">
+                {feedItems.map((incident) => (
+                  <li className="stationEvent" key={incident.id}>
+                    <p className="stationEventTime">{incident.time}</p>
+                    <h4>{incident.title}</h4>
+                    <p className="stationDetailText">{incident.detail}</p>
+                  </li>
+                ))}
+              </ol>
+            ) : (
+              <p className="stationNotice">No recent restarts or connection changes.</p>
+            )}
+          </section>
         </div>
       </details>
     </aside>

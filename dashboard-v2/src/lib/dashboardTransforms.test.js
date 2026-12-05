@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { WINDOW_OPTIONS_BY_ID } from "./dashboardConfig";
 import { buildKpis, normalizeReading } from "./readings";
 import {
+  appendReadingForWindow,
   buildTrendChartData,
   buildHistoryUrl,
   downsampleReadings,
@@ -11,11 +12,39 @@ import {
 } from "./dashboardTransforms";
 
 describe("dashboard transforms", () => {
-  it("preserves endpoints and a particulate spike while downsampling", () => {
+  it.each(["live", "1h", "24h", "7d"])("appends streamed values like a full %s merge", (id) => {
+    const windowOption = {
+      ...WINDOW_OPTIONS_BY_ID[id],
+      queryMaxPoints: 4,
+      retainedRangeMs: 12_000
+    };
+    let cache = [];
+    const sample = (timestamp, pm2, deviceId = "station") => ({
+      timestamp, deviceId, pm2, pmAvailable: pm2 !== null, temperature: 21
+    });
+    const stream = [
+      sample(1_000, 45), sample(2_000, null), sample(4_000, 5),
+      sample(6_000, 3), sample(8_000, 18), sample(10_000, 7),
+      sample(5_000, 20), sample(10_000, null), sample(10_000, 8, "second"),
+      sample(13_000, 11), sample(15_000, 10), sample(30_000, null)
+    ];
+
+    for (const reading of stream) {
+      const expected = mergeReadingsForWindow([cache, [reading]], windowOption);
+      const next = appendReadingForWindow(cache, reading, windowOption);
+      expect(next).toEqual(expected);
+      cache = next;
+    }
+  });
+
+  it.each(["pm2", "pm2Max", "pm10", "pm10Max", "temperature", "humidity"])("preserves endpoints and a %s spike while downsampling", (field) => {
     const readings = Array.from({ length: 100 }, (_item, index) => ({
       timestamp: index * 1_000,
-      pm2: index === 50 ? 100 : 5,
-      temperature: 20
+      pm2: 5,
+      pm10: 9,
+      temperature: 20,
+      humidity: 40,
+      ...(index === 50 ? { [field]: 70 } : {})
     }));
 
     const sampled = downsampleReadings(readings, 12);
@@ -23,20 +52,34 @@ describe("dashboard transforms", () => {
     expect(sampled).toHaveLength(12);
     expect(sampled[0]).toBe(readings[0]);
     expect(sampled.at(-1)).toBe(readings.at(-1));
-    expect(sampled.some((item) => item.pm2 === 100)).toBe(true);
+    expect(sampled).toContain(readings[50]);
+  });
+
+  it("averages humidity inside the chosen time window before chart downsampling", () => {
+    const readings = [
+      { timestamp: 0, humidity: 10 },
+      { timestamp: 3_000, humidity: 40 },
+      { timestamp: 4_000, humidity: 60 },
+      { timestamp: 7_000, humidity: 80 }
+    ];
+    const chart = buildTrendChartData(readings, [readings[0], readings[3]], 4_000);
+
+    expect(chart[1]).toMatchObject({ humidity: 80, humidityAverage: 60 });
   });
 
   it("excludes unavailable particle readings from rolling averages", () => {
     const readings = [
-      { timestamp: 1_000, pm2: 10, temperature: 20 },
-      { timestamp: 2_000, pm2: null, temperature: 22 },
-      { timestamp: 3_000, pm2: 20, temperature: 24 }
+      { timestamp: 1_000, pm2: 10, pm10: 32, pm10Max: 80, temperature: 20 },
+      { timestamp: 2_000, pm2: null, pm10: null, temperature: 22 },
+      { timestamp: 3_000, pm2: 20, pm10: 0, temperature: 24 },
+      { timestamp: 20_000, pm2: null, pm10: null, temperature: 24 }
     ];
     const chartData = buildTrendChartData(readings, readings, 10_000);
 
-    expect(chartData[1].pm2Average).toBe(10);
-    expect(chartData[2].pm2Average).toBe(15);
-    expect(chartData[2].temperatureAverage).toBe(22);
+    expect(chartData[0]).toMatchObject({ pm10: 80, pm10Average: 32 });
+    expect(chartData[1]).toMatchObject({ pm2Average: 10, pm10: null, pm10Average: 32 });
+    expect(chartData[2]).toMatchObject({ pm2Average: 15, pm10: 0, pm10Average: 16, temperatureAverage: 22 });
+    expect(chartData[3]).toMatchObject({ pm10: null, pm10Average: null });
   });
 
   it.each(["1h", "24h", "7d"])("preserves peaks and reports sensor dropout in %s", (id) => {
@@ -59,7 +102,9 @@ describe("dashboard transforms", () => {
       expect.objectContaining({ value: "--", state: "muted", trend: "Sensor unavailable" }),
       expect.objectContaining({ value: "--", state: "muted", trend: "Sensor unavailable" })
     ]);
-    expect(buildTrendChartData(merged, merged, bucketMs)[0]).toMatchObject({ pm2: 5, pm2Average: 5 });
+    expect(buildTrendChartData(merged, merged, bucketMs)[0]).toMatchObject({
+      pm2: 5, pm2Average: 5, pm10: 9, pm10Average: 9
+    });
 
     const restored = { ...good, timestamp: timestamp + 2000, pm2: 2 };
     const recovered = mergeReadingsForWindow([merged, [restored]], windowOption);
@@ -67,13 +112,16 @@ describe("dashboard transforms", () => {
     expect(recovered[0]).toMatchObject({ pmAvailable: true, pm2Max: 5 });
   });
 
-  it("keeps a durable bucket's peak when its last unavailable sample is also in the live buffer", () => {
+  it.each([
+    [{ pm2_max: 23, pm10_max: 52 }, 23],
+    [{ pm10_max: 52 }, 6]
+  ])("keeps reported bucket peaks %j when the live buffer repeats an unavailable sample", (peaks, expectedPm2) => {
     const values = {
       timestamp: 1_800_000_000, temperature: 21, pressure: 1012, humidity: 48,
       oxidised: 1, reduced: 1, nh3: 1, pm1: 3, pm2: 6, pm10: 9
     };
     const history = normalizeReading({
-      ...values, pm_available: true, latest_pm_available: false, pm2_max: 23
+      ...values, pm_available: true, latest_pm_available: false, ...peaks
     });
     const live = normalizeReading({ ...values, pm_available: false, pm2: 99 });
 
@@ -81,9 +129,11 @@ describe("dashboard transforms", () => {
     const historyOnly = mergeReadingsForWindow([[history]], windowOption);
     const withOverlay = mergeReadingsForWindow([[history], [live]], windowOption);
     for (const merged of [historyOnly, withOverlay]) {
-      expect(merged[0]).toMatchObject({ pmAvailable: false, pm2Max: 23 });
+      expect(merged[0]).toMatchObject({ pmAvailable: false, pm2Max: expectedPm2, pm10Max: 52 });
       expect(buildKpis(merged, "7d")[0]).toMatchObject({ value: "--", trend: "Sensor unavailable" });
-      expect(buildTrendChartData(merged, merged, 60_000)[0]).toMatchObject({ pm2: 23, pm2Average: 6 });
+      expect(buildTrendChartData(merged, merged, 60_000)[0]).toMatchObject({
+        pm2: expectedPm2, pm2Average: 6, pm10: 52, pm10Average: 9
+      });
     }
   });
 
