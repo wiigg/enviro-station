@@ -500,11 +500,14 @@ func parseReadingsTimestamp(rawValue string) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	// Frontend sends milliseconds. Stored readings are unix seconds.
-	if parsedValue >= 1_000_000_000_000 {
-		return parsedValue / 1000, nil
+	return readingTimestampSeconds(parsedValue), nil
+}
+
+func readingTimestampSeconds(timestamp int64) int64 {
+	if timestamp >= 1_000_000_000_000 {
+		return timestamp / 1000
 	}
-	return parsedValue, nil
+	return timestamp
 }
 
 func (api *API) handleStream(response http.ResponseWriter, request *http.Request) {
@@ -608,14 +611,7 @@ func (api *API) handleInsights(response http.ResponseWriter, request *http.Reque
 		return
 	}
 
-	writeJSON(response, http.StatusOK, map[string]any{
-		"insights":         snapshot.Insights,
-		"source":           snapshot.Source,
-		"generated_at":     snapshot.GeneratedAt,
-		"analyzed_samples": snapshot.AnalyzedSamples,
-		"analysis_limit":   snapshot.AnalysisLimit,
-		"trigger":          snapshot.Trigger,
-	})
+	writeJSON(response, http.StatusOK, snapshot)
 }
 
 func (api *API) handleOpsEvents(response http.ResponseWriter, request *http.Request) {

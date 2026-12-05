@@ -7,58 +7,11 @@ import {
   buildTrendChartData,
   computeTemperatureDomain,
   filterVisibleReadings,
-  downsampleReadings,
-  normalizeInsightTextForSeverity
+  downsampleReadings
 } from "../lib/dashboardTransforms";
 import { useInsightsData } from "./useInsightsData";
 import { useOpsFeedData } from "./useOpsFeedData";
 import { useReadingsData } from "./useReadingsData";
-
-function strongestState(states) {
-  if (states.includes("alert")) {
-    return "alert";
-  }
-  if (states.includes("warn")) {
-    return "warn";
-  }
-  if (states.includes("ok")) {
-    return "ok";
-  }
-  return "muted";
-}
-
-function insightTopicState(insight, kpis) {
-  if (insight.topic === "humidity") {
-    return kpis.find((item) => item.label === "Humidity")?.state ?? "muted";
-  }
-  if (insight.topic === "temperature") {
-    return kpis.find((item) => item.label === "Temp")?.state ?? "muted";
-  }
-  if (insight.topic === "air_quality") {
-    return strongestState(
-      kpis
-        .filter((item) => item.label === "PM2.5" || item.label === "PM10")
-        .map((item) => item.state)
-    );
-  }
-  return "";
-}
-
-function alignInsightSeverity(insight, kpis) {
-  const topicState = insightTopicState(insight, kpis);
-  if (topicState === "alert" && insight.severity !== "critical") {
-    return { ...insight, kind: "alert", severity: "critical" };
-  }
-  if (topicState === "warn" && insight.severity === "critical") {
-    return {
-      ...insight,
-      title: normalizeInsightTextForSeverity(insight.title, "warn"),
-      message: normalizeInsightTextForSeverity(insight.message, "warn"),
-      severity: "warn"
-    };
-  }
-  return insight;
-}
 
 export function useDashboardData() {
   const backendBaseUrl = useMemo(() => resolveBackendBaseUrl(), []);
@@ -68,6 +21,7 @@ export function useDashboardData() {
     setWindowId,
     selectedWindow,
     readings,
+    latestReading,
     connectionStatus,
     lastError
   } = useReadingsData(backendBaseUrl);
@@ -75,6 +29,8 @@ export function useDashboardData() {
     insights,
     insightsError,
     insightGeneratedAt,
+    insightLatestReadingAt,
+    insightSource,
     isLoadingInsights,
     insightTrigger
   } = useInsightsData(backendBaseUrl);
@@ -91,7 +47,6 @@ export function useDashboardData() {
   );
 
   const kpis = useMemo(() => buildKpis(readings, windowId), [readings, windowId]);
-  const latestReading = readings[readings.length - 1] ?? null;
   const lastReadingAt = latestReading?.timestamp ?? null;
   const particulateAvailable = latestReading?.pmAvailable ?? null;
   const visibleInsights = useMemo(
@@ -102,11 +57,6 @@ export function useDashboardData() {
     [insights, particulateAvailable]
   );
 
-  const alignedInsights = useMemo(
-    () => visibleInsights.map((insight) => alignInsightSeverity(insight, kpis)),
-    [kpis, visibleInsights]
-  );
-
   const diagnostics = useMemo(
     () =>
       buildDashboardDiagnostics({
@@ -114,8 +64,9 @@ export function useDashboardData() {
         feedError,
         feedItems,
         insightGeneratedAt,
+        insightLatestReadingAt,
         insightTrigger,
-        insights: alignedInsights,
+        insights: visibleInsights,
         insightsError,
         isLoadingFeed,
         isLoadingInsights,
@@ -124,11 +75,12 @@ export function useDashboardData() {
         particulateAvailable
       }),
     [
-      alignedInsights,
+      visibleInsights,
       connectionStatus,
       feedError,
       feedItems,
       insightGeneratedAt,
+      insightLatestReadingAt,
       insightTrigger,
       insightsError,
       isLoadingFeed,
@@ -175,7 +127,10 @@ export function useDashboardData() {
     deviceLabel: DASHBOARD_DEVICE_LABEL,
     feedError,
     feedItems,
-    insights: alignedInsights,
+    insights: visibleInsights,
+    insightGeneratedAt,
+    insightLatestReadingAt,
+    insightSource,
     insightsError,
     isLoadingFeed,
     isLoadingInsights,

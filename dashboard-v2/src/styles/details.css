@@ -41,6 +41,15 @@
   color: var(--teal);
 }
 
+.stationInsightContext {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+  margin: -0.45rem var(--detail-padding) 1rem;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
 .stationInsights,
 .stationSources,
 .stationChecks,
@@ -142,6 +151,10 @@
 
 .stationNoticeError {
   color: #a63730;
+}
+
+.stationNoticeWarning {
+  color: #855111;
 }
 
 .stationSources {

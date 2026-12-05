@@ -126,6 +126,7 @@ type outdoorAlertGuidance interface {
 		ctx context.Context,
 		alerts []Alert,
 		summary alertSummary,
+		refreshOnMiss bool,
 	) []Alert
 }
 
@@ -166,11 +167,22 @@ func (analyzer *dailyLimitedAlertAnalyzer) Analyze(
 	if analyzer.budget.markExhaustionLogged() {
 		log.Printf("insights model daily request limit reached; using deterministic insights")
 	}
+	return analyzer.rulesAlerts(ctx, readings, true)
+}
+
+func (analyzer *dailyLimitedAlertAnalyzer) AnalyzeRules(ctx context.Context, readings []SensorReading) ([]Alert, error) {
+	return analyzer.rulesAlerts(ctx, readings, false)
+}
+
+func (analyzer *dailyLimitedAlertAnalyzer) rulesAlerts(ctx context.Context, readings []SensorReading, refreshOnMiss bool) ([]Alert, error) {
 	analyzer.setSource("rules")
+	if len(readings) == 0 {
+		return []Alert{}, nil
+	}
 	summary := buildAlertSummary(readings)
 	alerts := fallbackAlerts(summary, analyzer.maxAlerts, analyzer.thresholds)
 	if guidance, ok := analyzer.analyzer.(outdoorAlertGuidance); ok {
-		alerts = guidance.applyOutdoorGuidance(ctx, alerts, summary)
+		alerts = guidance.applyOutdoorGuidance(ctx, alerts, summary, refreshOnMiss)
 	}
 	if alertsContainPrivateLocation(alerts) {
 		return nil, errGeneratedAlertPrivacyCheck
@@ -318,12 +330,13 @@ func (analyzer *openAIAlertAnalyzer) applyOutdoorGuidance(
 	ctx context.Context,
 	alerts []Alert,
 	summary alertSummary,
+	refreshOnMiss bool,
 ) []Alert {
 	if analyzer.outdoorContext == nil {
 		return alerts
 	}
 	conditions, ok := analyzer.outdoorContext.Snapshot()
-	if !ok {
+	if !ok && refreshOnMiss {
 		if refresher, refreshable := analyzer.outdoorContext.(OutdoorContextRefresher); refreshable {
 			conditions, ok = refresher.EnsureFresh(ctx)
 		}
@@ -625,7 +638,7 @@ func applyOutdoorTemperatureGuidance(
 
 	indoorTemperature := summary.Latest.Temperature
 	outdoorTemperature := *conditions.TemperatureC
-	severity := normalizeAlertSeverity("temperature", "info", summary, thresholds)
+	severity := measuredAlertSeverity("temperature", summary, thresholds)
 	kind := "tip"
 	if severity == "warn" || severity == "critical" {
 		kind = "alert"
@@ -1010,6 +1023,7 @@ func systemPrompt(maxAlerts int, thresholds AlertThresholds) string {
 			"For air_quality discuss PM2.5 and PM10 only, treating PM2.5 at or above %.1f ug/m3, PM10 at or above %.1f ug/m3, or 10 minute moves of %.1f/%.1f ug/m3 as noteworthy. "+
 			"For humidity discuss humidity only, treating values below %.0f%% or above %.0f%% and 10 minute moves of %.1f points as noteworthy. "+
 			"For temperature discuss temperature only, treating values below %.1fC or above %.1fC and 10 minute moves of %.1fC as noteworthy. "+
+			"For particulate changes, use the actual span in particulate_10m_elapsed_seconds or particulate_60m_elapsed_seconds. A zero span means there is no particulate trend evidence. "+
 			"Treat both worsening and improvement as noteworthy when the change is material. "+
 			"Set severity from the latest indoor value only; outdoor context must never raise severity. Use critical only for PM2.5 above %.1f ug/m3, PM10 above %.1f ug/m3, humidity below %.0f%% or at/above %.0f%%, or temperature at/below %.1fC or at/above %.1fC. Use warn only when the latest indoor value is outside its normal threshold but not critical. When the latest indoor value is within its normal threshold, always use info and kind insight even if an outdoor comparison or indoor trend is noteworthy. Use kind alert only with warn or critical. "+
 			"Do not use severity labels such as critical, warn, watch, or action in titles or messages; the UI displays severity separately. "+
@@ -1121,27 +1135,6 @@ func normalizeAlerts(
 	var generalAlert *Alert
 
 	for _, alert := range alerts {
-		kind := strings.ToLower(strings.TrimSpace(alert.Kind))
-		switch kind {
-		case "alert", "insight", "tip":
-		default:
-			kind = ""
-		}
-
-		severity := strings.ToLower(strings.TrimSpace(alert.Severity))
-		switch severity {
-		case "critical", "warn", "info":
-		default:
-			severity = "info"
-		}
-		if kind == "" {
-			if severity == "critical" || severity == "warn" {
-				kind = "alert"
-			} else {
-				kind = "insight"
-			}
-		}
-
 		title := strings.TrimSpace(alert.Title)
 		message := strings.TrimSpace(alert.Message)
 		if title == "" || message == "" {
@@ -1155,8 +1148,9 @@ func normalizeAlerts(
 		if !summary.ParticulateAvailable && (topic == "air_quality" || topic == "general") {
 			continue
 		}
-		severity = normalizeAlertSeverity(topic, severity, summary, thresholds)
-		if severity == "critical" || severity == "warn" {
+		severity := measuredAlertSeverity(topic, summary, thresholds)
+		kind := "insight"
+		if severity != "info" {
 			kind = "alert"
 		}
 		normalized := Alert{
@@ -1261,59 +1255,28 @@ func normalizeAlertTopic(
 	return ""
 }
 
-func normalizeAlertSeverity(
-	topic string,
-	severity string,
-	summary alertSummary,
-	thresholds AlertThresholds,
-) string {
-	if topicHasCriticalValue(topic, summary) {
-		return bumpAlertSeverity(severity, "critical")
-	}
-
+func measuredAlertSeverity(topic string, summary alertSummary, thresholds AlertThresholds) string {
+	var severity metricSeverity
 	switch topic {
 	case "air_quality":
-		if !summary.ParticulateAvailable {
-			return severity
-		}
-		if summary.Latest.PM2 >= thresholds.PM2Threshold ||
-			summary.Latest.PM10 >= thresholds.PM10Threshold {
-			return "warn"
+		if summary.ParticulateAvailable {
+			severity = max(
+				pmSeverity(summary.Latest.PM2, thresholds.PM2Threshold, criticalPM2Threshold),
+				pmSeverity(summary.Latest.PM10, thresholds.PM10Threshold, criticalPM10Threshold),
+			)
 		}
 	case "humidity":
-		if summary.Latest.Humidity < thresholds.HumidityLowThreshold ||
-			summary.Latest.Humidity >= thresholds.HumidityHighThreshold {
-			return "warn"
-		}
+		severity = humiditySeverity(summary.Latest.Humidity, thresholds.HumidityLowThreshold, thresholds.HumidityHighThreshold)
 	case "temperature":
-		if summary.Latest.Temperature <= thresholds.TemperatureLowThreshold ||
-			summary.Latest.Temperature >= thresholds.TemperatureHighThreshold {
-			return "warn"
-		}
+		severity = temperatureSeverity(summary.Latest.Temperature, thresholds.TemperatureLowThreshold, thresholds.TemperatureHighThreshold)
 	}
-
-	if severity == "critical" {
+	switch severity {
+	case metricCritical:
+		return "critical"
+	case metricWarn:
 		return "warn"
-	}
-	return severity
-}
-
-func topicHasCriticalValue(topic string, summary alertSummary) bool {
-	switch topic {
-	case "air_quality":
-		if !summary.ParticulateAvailable {
-			return false
-		}
-		return summary.Latest.PM2 > criticalPM2Threshold ||
-			summary.Latest.PM10 > criticalPM10Threshold
-	case "humidity":
-		return summary.Latest.Humidity < criticalHumidityLowThreshold ||
-			summary.Latest.Humidity >= criticalHumidityHighThreshold
-	case "temperature":
-		return summary.Latest.Temperature <= criticalTemperatureLowThreshold ||
-			summary.Latest.Temperature >= criticalTemperatureHighThreshold
 	default:
-		return false
+		return "info"
 	}
 }
 
@@ -1381,7 +1344,7 @@ func topicNeedsFallbackAlert(summary alertSummary, topic string, thresholds Aler
 		if !summary.ParticulateAvailable {
 			return false
 		}
-		return normalizeAlertSeverity(topic, "info", summary, thresholds) != "info" ||
+		return measuredAlertSeverity(topic, summary, thresholds) != "info" ||
 			math.Abs(summary.Delta10m.PM2) >= thresholds.PM2DeltaTrigger ||
 			math.Abs(summary.Delta10m.PM10) >= thresholds.PM10DeltaTrigger
 	case "humidity":
@@ -1400,16 +1363,21 @@ func topicNeedsFallbackAlert(summary alertSummary, topic string, thresholds Aler
 func fallbackAlertForTopic(summary alertSummary, topic string, thresholds AlertThresholds) Alert {
 	switch topic {
 	case "air_quality":
-		severity := normalizeAlertSeverity(topic, "info", summary, thresholds)
+		severity := measuredAlertSeverity(topic, summary, thresholds)
 		kind, title := "insight", "Particulate levels"
 		if severity != "info" {
 			kind, title = "alert", "Elevated particulate levels"
 		}
-		message := fmt.Sprintf("PM2.5 is %.1f µg/m³ and PM10 is %.1f µg/m³.", summary.Latest.PM2, summary.Latest.PM10)
-		if summary.ParticulateSamples > 1 {
+		message := fmt.Sprintf("PM2.5 was %g µg/m³ and PM10 was %g µg/m³.", summary.Latest.PM2, summary.Latest.PM10)
+		if summary.Particulate10mSeconds > 0 {
+			elapsed := time.Duration(summary.Particulate10mSeconds) * time.Second
+			comparison := elapsed.String()
+			if elapsed%time.Minute == 0 {
+				comparison = fmt.Sprintf("%d min", elapsed/time.Minute)
+			}
 			message = fmt.Sprintf(
-				"Compared with the earlier reading, PM2.5 is %.1f µg/m³ (%+.1f) and PM10 is %.1f µg/m³ (%+.1f).",
-				summary.Latest.PM2, summary.Delta10m.PM2, summary.Latest.PM10, summary.Delta10m.PM10,
+				"Compared with %s earlier, PM2.5 was %g µg/m³ (%+.1f) and PM10 was %g µg/m³ (%+.1f).",
+				comparison, summary.Latest.PM2, summary.Delta10m.PM2, summary.Latest.PM10, summary.Delta10m.PM10,
 			)
 		}
 		return Alert{
@@ -1427,11 +1395,11 @@ func fallbackAlertForTopic(summary alertSummary, topic string, thresholds AlertT
 			return Alert{
 				Topic:    topic,
 				Kind:     "alert",
-				Severity: "warn",
+				Severity: measuredAlertSeverity(topic, summary, thresholds),
 				Title:    "Humidity high",
 				Message: trimToLength(
 					fmt.Sprintf(
-						"Humidity is %.0f%% and may feel muggy. The 10 min change is %.1f points.",
+						"Humidity is %g%% and may feel muggy. The 10 min change is %.1f points.",
 						summary.Latest.Humidity,
 						delta,
 					),
@@ -1442,11 +1410,11 @@ func fallbackAlertForTopic(summary alertSummary, topic string, thresholds AlertT
 			return Alert{
 				Topic:    topic,
 				Kind:     "alert",
-				Severity: "warn",
+				Severity: measuredAlertSeverity(topic, summary, thresholds),
 				Title:    "Humidity low",
 				Message: trimToLength(
 					fmt.Sprintf(
-						"Humidity is %.0f%% and may feel dry. The 10 min change is %.1f points.",
+						"Humidity is %g%% and may feel dry. The 10 min change is %.1f points.",
 						summary.Latest.Humidity,
 						delta,
 					),
@@ -1503,11 +1471,11 @@ func fallbackAlertForTopic(summary alertSummary, topic string, thresholds AlertT
 			return Alert{
 				Topic:    topic,
 				Kind:     "alert",
-				Severity: "warn",
+				Severity: measuredAlertSeverity(topic, summary, thresholds),
 				Title:    "Temperature high",
 				Message: trimToLength(
 					fmt.Sprintf(
-						"Temperature is %.1fC and may feel warm. The 10 min change is %.1fC.",
+						"Temperature is %g°C and may feel warm. The 10 min change is %.1fC.",
 						summary.Latest.Temperature,
 						delta,
 					),
@@ -1518,11 +1486,11 @@ func fallbackAlertForTopic(summary alertSummary, topic string, thresholds AlertT
 			return Alert{
 				Topic:    topic,
 				Kind:     "alert",
-				Severity: "warn",
+				Severity: measuredAlertSeverity(topic, summary, thresholds),
 				Title:    "Temperature low",
 				Message: trimToLength(
 					fmt.Sprintf(
-						"Temperature is %.1fC and may feel cool. The 10 min change is %.1fC.",
+						"Temperature is %g°C and may feel cool. The 10 min change is %.1fC.",
 						summary.Latest.Temperature,
 						delta,
 					),
@@ -1637,17 +1605,19 @@ func fallbackStableAlertFromSummary(summary alertSummary) Alert {
 }
 
 type alertSummary struct {
-	SampleCount          int            `json:"sample_count"`
-	ParticulateSamples   int            `json:"particulate_samples"`
-	ParticulateAvailable bool           `json:"particulate_available"`
-	WindowMin            int64          `json:"window_minutes"`
-	LatestTS             int64          `json:"latest_timestamp"`
-	Latest               metricSnapshot `json:"latest"`
-	Averages             metricSnapshot `json:"averages"`
-	Minimums             metricSnapshot `json:"minimums"`
-	Maximums             metricSnapshot `json:"maximums"`
-	Delta10m             metricSnapshot `json:"delta_10m"`
-	Delta60m             metricSnapshot `json:"delta_60m"`
+	SampleCount           int            `json:"sample_count"`
+	ParticulateSamples    int            `json:"particulate_samples"`
+	ParticulateAvailable  bool           `json:"particulate_available"`
+	Particulate10mSeconds int64          `json:"particulate_10m_elapsed_seconds"`
+	Particulate60mSeconds int64          `json:"particulate_60m_elapsed_seconds"`
+	WindowMin             int64          `json:"window_minutes"`
+	LatestTS              int64          `json:"latest_timestamp"`
+	Latest                metricSnapshot `json:"latest"`
+	Averages              metricSnapshot `json:"averages"`
+	Minimums              metricSnapshot `json:"minimums"`
+	Maximums              metricSnapshot `json:"maximums"`
+	Delta10m              metricSnapshot `json:"delta_10m"`
+	Delta60m              metricSnapshot `json:"delta_60m"`
 }
 
 type metricSnapshot struct {
@@ -1673,17 +1643,21 @@ func buildAlertSummary(readings []SensorReading) alertSummary {
 		windowMin = (latest.Timestamp - oldest.Timestamp) / secondsPerMinute
 	}
 
+	tenMinutePM := particulateChangesWithin(pmReadings, latest, 10)
+	hourlyPM := particulateChangesWithin(pmReadings, latest, 60)
 	return alertSummary{
-		SampleCount:          len(readings),
-		ParticulateSamples:   len(pmReadings),
-		ParticulateAvailable: pmAvailable,
-		WindowMin:            windowMin,
-		LatestTS:             latest.Timestamp,
+		Particulate10mSeconds: tenMinutePM.seconds,
+		Particulate60mSeconds: hourlyPM.seconds,
+		SampleCount:           len(readings),
+		ParticulateSamples:    len(pmReadings),
+		ParticulateAvailable:  pmAvailable,
+		WindowMin:             windowMin,
+		LatestTS:              latest.Timestamp,
 		Latest: metricSnapshot{
-			PM2:         round1(latestPM2),
-			PM10:        round1(latestPM10),
-			Temperature: round1(latest.Temperature),
-			Humidity:    round1(latest.Humidity),
+			PM2:         latestPM2,
+			PM10:        latestPM10,
+			Temperature: latest.Temperature,
+			Humidity:    latest.Humidity,
 		},
 		Averages: metricSnapshot{
 			PM2:         round1(avgMetric(pmReadings, func(reading SensorReading) float64 { return reading.PM2 })),
@@ -1704,14 +1678,14 @@ func buildAlertSummary(readings []SensorReading) alertSummary {
 			Humidity:    round1(maxMetric(readings, func(reading SensorReading) float64 { return reading.Humidity })),
 		},
 		Delta10m: metricSnapshot{
-			PM2:         round1(pmDeltaAtMinutes(pmReadings, pmAvailable, 10, func(reading SensorReading) float64 { return reading.PM2 })),
-			PM10:        round1(pmDeltaAtMinutes(pmReadings, pmAvailable, 10, func(reading SensorReading) float64 { return reading.PM10 })),
+			PM2:         tenMinutePM.pm2,
+			PM10:        tenMinutePM.pm10,
 			Temperature: round1(deltaAtMinutes(readings, 10, func(reading SensorReading) float64 { return reading.Temperature })),
 			Humidity:    round1(deltaAtMinutes(readings, 10, func(reading SensorReading) float64 { return reading.Humidity })),
 		},
 		Delta60m: metricSnapshot{
-			PM2:         round1(pmDeltaAtMinutes(pmReadings, pmAvailable, 60, func(reading SensorReading) float64 { return reading.PM2 })),
-			PM10:        round1(pmDeltaAtMinutes(pmReadings, pmAvailable, 60, func(reading SensorReading) float64 { return reading.PM10 })),
+			PM2:         hourlyPM.pm2,
+			PM10:        hourlyPM.pm10,
 			Temperature: round1(deltaAtMinutes(readings, 60, func(reading SensorReading) float64 { return reading.Temperature })),
 			Humidity:    round1(deltaAtMinutes(readings, 60, func(reading SensorReading) float64 { return reading.Humidity })),
 		},
@@ -1728,16 +1702,40 @@ func availableParticulateReadings(readings []SensorReading) []SensorReading {
 	return output
 }
 
-func pmDeltaAtMinutes(
-	readings []SensorReading,
-	latestAvailable bool,
-	minutes int64,
-	metric func(SensorReading) float64,
-) float64 {
-	if !latestAvailable {
-		return 0
+type particulateChange struct {
+	pm2, pm10 float64
+	seconds   int64
+}
+
+// Allow one normal durable sampling interval before the target to accommodate collection jitter.
+const particulateReferenceGraceSeconds = secondsPerMinute
+
+func particulateChangesWithin(readings []SensorReading, latest SensorReading, minutes int64) particulateChange {
+	if !particulateAvailable(latest) {
+		return particulateChange{}
 	}
-	return deltaAtMinutes(readings, minutes, metric)
+	latestAt := readingTimestampSeconds(latest.Timestamp)
+	cutoff := latestAt - minutes*secondsPerMinute
+	reference := latest
+	for index := len(readings) - 1; index >= 0; index-- {
+		candidate := readings[index]
+		candidateAt := readingTimestampSeconds(candidate.Timestamp)
+		if candidateAt < cutoff-particulateReferenceGraceSeconds {
+			break
+		}
+		if !particulateAvailable(candidate) {
+			continue
+		}
+		reference = candidate
+		if candidateAt <= cutoff {
+			break
+		}
+	}
+	return particulateChange{
+		pm2:     latest.PM2 - reference.PM2,
+		pm10:    latest.PM10 - reference.PM10,
+		seconds: latestAt - readingTimestampSeconds(reference.Timestamp),
+	}
 }
 
 func avgMetric(readings []SensorReading, metric func(SensorReading) float64) float64 {

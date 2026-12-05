@@ -6,6 +6,8 @@ Select any sensor card to open its trend. The two charts have independent select
 
 Choose a range under Reading trends to update the charts and sensor comparisons. Hover or touch a chart to inspect a sample, or focus the chart and use the arrow keys. Open Diagnostics to inspect system checks and recent operations.
 
+Insights shows when the station readings were taken, when they were analyzed, and whether the analysis used AI or station rules. The dashboard checks for new insights every minute while visible. A material change from a published particle reading can clear or replace its card on the next check.
+
 ## Environment
 
 All dashboard variables are optional. To override the defaults, copy

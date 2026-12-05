@@ -419,14 +419,12 @@ export function normalizeInsight(rawInsight) {
     return null;
   }
 
-  const normalizedTitle = normalizeInsightTextForSeverity(title, normalizedSeverity);
-  const normalizedMessage = normalizeInsightTextForSeverity(message, normalizedSeverity);
   const sources = normalizeInsightSources(rawInsight.sources);
 
   return {
-    id: `${normalizedKind}-${normalizedSeverity}-${normalizedTitle}-${normalizedMessage}`.toLowerCase(),
-    title: normalizedTitle,
-    message: normalizedMessage,
+    id: `${normalizedKind}-${normalizedSeverity}-${title}-${message}`.toLowerCase(),
+    title,
+    message,
     topic: rawInsight.topic,
     severity: normalizedSeverity,
     kind: normalizedKind,
@@ -462,25 +460,4 @@ function normalizeInsightSources(rawSources) {
     }
   }
   return sources;
-}
-
-export function normalizeInsightTextForSeverity(message, severity) {
-  if (severity === "critical") {
-    return message;
-  }
-  return message
-    .replaceAll("Critical threshold", "Threshold")
-    .replaceAll("critical threshold", "threshold")
-    .replaceAll("Critical range", "Noteworthy range")
-    .replaceAll("critical range", "noteworthy range")
-    .replaceAll("Critically", "Very")
-    .replaceAll("critically", "very")
-    .replaceAll("Critical", "Watch")
-    .replaceAll("critical", "watch")
-    .replaceAll("Action recommended", "Watch")
-    .replaceAll("action recommended", "watch")
-    .replaceAll("Action required", "Watch")
-    .replaceAll("action required", "watch")
-    .replaceAll("Take action", "Check")
-    .replaceAll("take action", "check");
 }

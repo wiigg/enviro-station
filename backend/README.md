@@ -158,6 +158,7 @@ Insights are precomputed in the backend, not generated per request.
 - Immediate warm-up from the first live reading when no snapshot is available
 - Event-triggered recompute on threshold/severity crossings in either direction or material changes over a rolling 10-minute window
 - A reported severity is retained through the 30-minute event cooldown, so transient boundary chatter is ignored while a persistent clear or warning is emitted once the cooldown expires
+- If PM2.5 or PM10 changes by its configured material-change threshold from a published particle card, the next reading can replace that card. During the model cooldown, station rules refresh the snapshot without a model call.
 - Critical escalations and loss of particulate sensing bypass the event cooldown
 - Scheduled refresh after `OPENAI_INSIGHTS_REFRESH_INTERVAL` only when no newer event refresh has reset the age
 - Scheduled refreshes skip analysis when no new telemetry has arrived
@@ -175,7 +176,7 @@ Insights are precomputed in the backend, not generated per request.
 - OpenAI insight calls are capped per process per UTC day; deterministic threshold insights continue immediately after that budget is exhausted
 - Every successful outdoor refresh triggers a safety re-evaluation; source links are attached only when an insight uses outdoor context
 - `OUTDOOR_LOCATION` is never returned by an API endpoint or included in browser requests; location and outdoor-data lookups happen only from the backend
-- `/api/insights` returns the latest stored snapshot
+- `/api/insights` returns the latest snapshot. `latest_reading_at` is the time of its newest indoor observation in Unix seconds. Older stored snapshots can omit it. `generated_at` is the time of analysis in Unix milliseconds.
 - Durable-analysis snapshots are persisted in Postgres and restored on backend restart
 - Live-only event snapshots stay in memory until the next durable recompute
 

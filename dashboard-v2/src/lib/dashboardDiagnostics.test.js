@@ -76,11 +76,25 @@ describe("buildDashboardDiagnostics", () => {
     expect(insights.action).toContain("every hour");
   });
 
+  it("reports the age of a generated snapshot even with no visible insights", () => {
+    const current = diagnostics({ insights: [] }).checks.find((check) => check.id === "insights");
+    expect(current.state).toBe("ok");
+    expect(current.summary).toContain("No active insights");
+    const stale = diagnostics({ insights: [], insightGeneratedAt: now - 3 * 60 * 60_000 });
+    expect(stale.checks.find((check) => check.id === "insights").state).toBe("warn");
+  });
+
   it("describes an outdoor trigger as a refresh reason, not insight evidence", () => {
     const result = diagnostics({ insightTrigger: "outdoor" });
     const insights = result.checks.find((check) => check.id === "insights");
 
     expect(insights.summary).toContain("after outdoor data refreshed");
     expect(insights.summary).not.toContain("via outdoor");
+  });
+
+  it("identifies refreshed particulate observations", () => {
+    const result = diagnostics({ insightTrigger: "particle_update" });
+    const insights = result.checks.find((check) => check.id === "insights");
+    expect(insights.summary).toContain("after particle levels changed");
   });
 });

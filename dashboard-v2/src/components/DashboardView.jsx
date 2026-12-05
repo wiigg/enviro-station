@@ -18,6 +18,9 @@ export default function DashboardView({
   diagnosticsTone,
   feedError,
   feedItems,
+  insightGeneratedAt,
+  insightLatestReadingAt,
+  insightSource,
   insights,
   insightsError,
   isLoadingFeed,
@@ -86,10 +89,12 @@ export default function DashboardView({
           aria-label="Insights and diagnostics"
         >
           <InsightsCard
+            generatedAt={insightGeneratedAt}
+            latestReadingAt={insightLatestReadingAt}
+            source={insightSource}
             insights={insights}
             insightsError={insightsError}
             isLoadingInsights={isLoadingInsights}
-            lastError={lastError}
           />
           <OpsFeedCard
             diagnosticChecks={diagnosticChecks}

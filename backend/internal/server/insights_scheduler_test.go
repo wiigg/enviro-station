@@ -305,6 +305,44 @@ func TestInitialOutdoorRetryReanalyzesUnchangedTelemetry(t *testing.T) {
 	}
 }
 
+func TestParticulateEventAndSummaryUseSameTenMinuteReference(t *testing.T) {
+	latestAt := time.Date(2026, 12, 5, 20, 18, 59, 0, time.UTC).Unix()
+	for _, test := range []struct {
+		name            string
+		unit            int64
+		firstSecondsAgo int64
+		wantTrigger     string
+		wantChange      float64
+		wantSpan        int64
+	}{
+		{"station timestamps", 1, 609, "event", 5, 609},
+		{"millisecond timestamps", 1000, 609, "event", 5, 609},
+		{"reference too old", 1, 661, "", 4, 578},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			readings := []SensorReading{
+				{Timestamp: (latestAt - test.firstSecondsAgo) * test.unit, PM2: 1, Temperature: 21, Humidity: 45},
+				{Timestamp: (latestAt - 578) * test.unit, PM2: 2, Temperature: 21, Humidity: 45},
+				{Timestamp: latestAt * test.unit, PM2: 6, Temperature: 21, Humidity: 45},
+			}
+			scheduler := NewInsightsScheduler(&fakeStore{}, &fakeAlertAnalyzer{}, DefaultInsightsSchedulerConfig())
+			scheduler.triggerFromReading(readings[0])
+			scheduler.triggerFromReading(readings[1])
+			if got := scheduler.triggerFromReading(readings[2]); got != test.wantTrigger {
+				t.Errorf("trigger = %q, want %q", got, test.wantTrigger)
+			}
+			summary := buildAlertSummary(readings)
+			if summary.Delta10m.PM2 != test.wantChange || summary.Particulate10mSeconds != test.wantSpan {
+				t.Errorf("PM2.5 change = %g over %ds, want %g over %ds", summary.Delta10m.PM2, summary.Particulate10mSeconds, test.wantChange, test.wantSpan)
+			}
+			alerts := fallbackAlerts(summary, 3, defaultAlertThresholds())
+			if (alerts[0].Topic == "air_quality") != (test.wantTrigger == "event") {
+				t.Errorf("scheduler and summary disagree about the particulate event: %#v", alerts)
+			}
+		})
+	}
+}
+
 func TestShouldTriggerFromReadingUsesRollingTenMinuteChange(t *testing.T) {
 	scheduler := NewInsightsScheduler(&fakeStore{}, &fakeAlertAnalyzer{}, testInsightsSchedulerConfig())
 	baseTimestamp := int64(1738886400)
@@ -318,6 +356,86 @@ func TestShouldTriggerFromReadingUsesRollingTenMinuteChange(t *testing.T) {
 	}
 	if !scheduler.shouldTriggerFromReading(SensorReading{Timestamp: baseTimestamp + 9*60, PM2: 7.2, PM10: 4}) {
 		t.Fatalf("expected cumulative PM2 change over ten-minute window to trigger")
+	}
+}
+
+func TestPublishedParticleSpikeClearsDuringCooldown(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		dailyLimit int
+		source     string
+		modelCalls int
+	}{
+		{"model snapshot", 48, "openai", 2},
+		{"rules snapshot", 1, "rules", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model := &fakeAlertAnalyzer{source: "openai"}
+			analyzer := NewDailyLimitedAlertAnalyzer(model, tc.dailyLimit, 3, defaultAlertThresholds())
+			live := newLiveBuffer(30)
+			store := &fakeStore{}
+			scheduler := NewInsightsScheduler(store, analyzer, DefaultInsightsSchedulerConfig(), WithInsightsLiveReadings(live.latest))
+			const start = int64(1796501939)
+			ingest := func(offset int64, pm2, pm10 float64) InsightsSnapshot {
+				t.Helper()
+				reading := SensorReading{Timestamp: start + offset, Temperature: 22, Humidity: 39, PM2: pm2, PM10: pm10}
+				live.addIfNewer(reading)
+				scheduler.OnReading(reading)
+				waitForInsightsSchedulerIdle(t, scheduler)
+				snapshot, ok := scheduler.Snapshot(3)
+				if !ok {
+					t.Fatal("missing insight snapshot")
+				}
+				return snapshot
+			}
+
+			ingest(-30, 1, 1)
+			model.alerts = []Alert{{Topic: "air_quality", Title: "Particulate levels", Message: "PM2.5 was 6."}}
+			spike := ingest(0, 6, 9)
+			if spike.Trigger != "event" || spike.Source != tc.source || spike.Insights[0].Topic != "air_quality" {
+				t.Fatalf("expected published spike, got %+v", spike)
+			}
+			if snapshot := ingest(31, 3, 3); snapshot.LatestReadingAt != spike.LatestReadingAt {
+				t.Fatal("sub-threshold change refreshed the snapshot")
+			}
+
+			recovery := ingest(61, 1, 1)
+			if recovery.Trigger != "particle_update" || recovery.Source != "rules" || recovery.LatestReadingAt != start+61 {
+				t.Fatalf("expected rules to correct the spike at the recovery reading, got %+v", recovery)
+			}
+			if len(recovery.Insights) != 1 || recovery.Insights[0].Topic != "humidity" {
+				t.Fatalf("expected only the remaining low humidity alert, got %+v", recovery.Insights)
+			}
+			if snapshot := ingest(92, 1, 1); snapshot.LatestReadingAt != recovery.LatestReadingAt {
+				t.Fatal("unchanged recovery readings repeatedly triggered analysis")
+			}
+			if model.calls != tc.modelCalls || store.latestCalls != 0 {
+				t.Fatalf("unexpected cost of live correction: %d model calls, %d durable reads", model.calls, store.latestCalls)
+			}
+		})
+	}
+}
+
+func TestPublishedParticleChangeOutlivesTrendWindow(t *testing.T) {
+	live := newLiveBuffer(100)
+	model := &fakeAlertAnalyzer{alerts: []Alert{{Topic: "air_quality"}}}
+	scheduler := NewInsightsScheduler(&fakeStore{}, model, DefaultInsightsSchedulerConfig(), WithInsightsLiveReadings(live.latest))
+	reported := SensorReading{Timestamp: 1796501939, Temperature: 22, Humidity: 39, PM2: 6, PM10: 9}
+	live.addIfNewer(reported)
+	scheduler.recompute("event")
+	scheduler.lastEventTrigger = time.Now()
+	current := reported
+	current.PM2 = 1
+	for i := 0; i < 30; i++ {
+		current.Timestamp += 60
+		if trigger := scheduler.triggerFromReading(current); trigger != "" {
+			t.Fatalf("unexpected trigger inside model cooldown: %s", trigger)
+		}
+	}
+	scheduler.lastEventTrigger = time.Now().Add(-scheduler.config.EventMinInterval)
+	current.Timestamp += 60
+	if trigger := scheduler.triggerFromReading(current); trigger != "event" {
+		t.Fatalf("expected latest reading to invalidate the published spike after cooldown, got %q", trigger)
 	}
 }
 

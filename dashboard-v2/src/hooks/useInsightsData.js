@@ -4,17 +4,25 @@ import {
   INSIGHT_MAX_ITEMS,
   INSIGHT_POLL_INTERVAL_MS
 } from "../lib/dashboardConfig";
-import {
-  normalizeInsight
-} from "../lib/dashboardTransforms";
+import { normalizeInsight } from "../lib/dashboardTransforms";
 import { useSelfSchedulingPoll } from "./useSelfSchedulingPoll";
 
+function snapshotTimestamp(value, multiplier = 1) {
+  if (!Number.isFinite(value) || value <= 0) return null;
+  const ms = new Date(value * multiplier).getTime();
+  return Number.isFinite(ms) ? ms : null;
+}
+
 export function useInsightsData(backendBaseUrl) {
-  const [insights, setInsights] = useState([]);
+  const [snapshot, setSnapshot] = useState({
+    insights: [],
+    insightGeneratedAt: null,
+    insightLatestReadingAt: null,
+    insightSource: "",
+    insightTrigger: ""
+  });
   const [insightsError, setInsightsError] = useState("");
   const [isLoadingInsights, setIsLoadingInsights] = useState(true);
-  const [insightGeneratedAt, setInsightGeneratedAt] = useState(null);
-  const [insightTrigger, setInsightTrigger] = useState("");
 
   const pollInsights = useCallback(
     async ({ signal, isClosed }) => {
@@ -33,17 +41,23 @@ export function useInsightsData(backendBaseUrl) {
           return;
         }
 
-        const sourceData = Array.isArray(payload.insights) ? payload.insights : [];
-        const nextInsights = sourceData
+        if (!Array.isArray(payload.insights)) {
+          throw new Error("Insights response is missing the snapshot items");
+        }
+        const nextInsights = payload.insights
           .map(normalizeInsight)
           .filter(Boolean)
           .slice(0, INSIGHT_MAX_ITEMS);
-        const generatedAt = Number(payload.generated_at);
-        const trigger = typeof payload.trigger === "string" ? payload.trigger : "";
-
-        setInsights(nextInsights);
-        setInsightGeneratedAt(Number.isFinite(generatedAt) ? generatedAt : null);
-        setInsightTrigger(trigger);
+        if (payload.insights.length && !nextInsights.length) {
+          throw new Error("Insights response contains no valid items");
+        }
+        setSnapshot({
+          insights: nextInsights,
+          insightGeneratedAt: snapshotTimestamp(payload.generated_at),
+          insightLatestReadingAt: snapshotTimestamp(payload.latest_reading_at, 1000),
+          insightSource: typeof payload.source === "string" ? payload.source : "",
+          insightTrigger: typeof payload.trigger === "string" ? payload.trigger : ""
+        });
         setInsightsError("");
       } catch (error) {
         if (isClosed() || signal.aborted) {
@@ -63,11 +77,5 @@ export function useInsightsData(backendBaseUrl) {
 
   useSelfSchedulingPoll(pollInsights, INSIGHT_POLL_INTERVAL_MS);
 
-  return {
-    insights,
-    insightsError,
-    insightGeneratedAt,
-    isLoadingInsights,
-    insightTrigger
-  };
+  return { ...snapshot, insightsError, isLoadingInsights };
 }
