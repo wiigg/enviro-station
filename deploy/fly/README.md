@@ -5,8 +5,8 @@ Machines and lazy database access:
 
 - one Machine per app; this is the effective scale-out cap
 - `shared-cpu-1x` with `256mb` memory
-- `auto_stop_machines = "off"`
-- `min_machines_running = 1`
+- API stays running (`auto_stop_machines = "off"`, `min_machines_running = 1`) to receive device readings and retain the in-memory live buffer
+- dashboard stops when idle (`auto_stop_machines = "stop"`, `min_machines_running = 0`) and starts on request (`auto_start_machines = true`)
 - deploys use `--ha=false` so Fly does not add spare Machines
 - lazy backend database connection so live/status cold starts do not wake Neon
 - dashboard same-origin proxy so `READ_API_KEY` is not built into browser JavaScript
@@ -81,6 +81,9 @@ this mount on each deployment. For manual deploys, include the template's
 Set the same nonempty `READ_API_KEY` on both the API and dashboard apps. Nginx
 supplies it when proxying reads. Leave `VITE_READ_API_KEY` empty for production
 builds. The Pi uses its separate `INGEST_API_KEY` directly against the API.
+An open SSE stream keeps the dashboard Machine active. After an idle stop, the
+first visit waits for the dashboard Machine to start. The API continues receiving
+sensor readings while the dashboard is stopped.
 
 ```bash
 fly secrets set -a your-envirostation-dashboard READ_API_KEY='replace-me'

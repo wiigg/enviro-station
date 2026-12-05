@@ -94,8 +94,8 @@ GitHub Actions deploys the dashboard to Fly after CI passes on `main`. The workf
 
 ## Fly Deployment
 
-Fly templates live in `deploy/fly/`. They use one `shared-cpu-1x` 256MB Machine
-per app, keep one Machine warm for reliable live telemetry and SSE, and use that
-single Machine count as the scale-out cap. Deploy with `--ha=false`, keep
-`fly scale count 1`, and keep the backend database connection lazy so live/status
-traffic does not touch Neon until durable history or batch ingest needs Postgres.
+Fly templates live in `deploy/fly/`. Each app uses one `shared-cpu-1x` 256MB
+Machine. The API stays running to receive sensor readings. The dashboard stops
+when idle and starts on the next visit. Deploy with `--ha=false` and keep
+`fly scale count 1` per app. The backend connects to Neon when durable history
+or batch ingest needs Postgres.
